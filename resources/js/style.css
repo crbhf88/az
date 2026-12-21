@@ -125,7 +125,7 @@ em{margin:0 5px;font-style:normal}
 .expanded{position:fixed;inset:0;border:0;border-radius:0;z-index:10}
 .expanded .panelhead{display:none}
 .backdrop{position:fixed;inset:0;background:#05181fa6;z-index:20;overflow:auto;padding:16px}
-.dialog{background:#fff;border-radius:17px;width:min(440px,100%);padding:26px;box-shadow:0 32px 80px #08171e44}
+.dialog{color-scheme:light;color:#162e36;background:#fff;border-radius:17px;width:min(440px,100%);padding:26px;box-shadow:0 32px 80px #08171e44}
 .dialog p{margin:18px 0;line-height:1.8;overflow-wrap:anywhere}
 .footer{margin-top:26px;justify-content:flex-end;gap:12px}
 .warn{display:flex;justify-content:center;gap:12px;background:#ffefdc;color:#a45526;padding:10px}
@@ -329,7 +329,19 @@ td .reason{display:block;color:#af4242;white-space:normal;line-height:1.5;min-wi
 .sheet-actions .danger{color:#ba3546}
 .handset :is(input,select,textarea){font-size:16px}
 .handset .backdrop{align-items:safe center}
-.handset .dialog{max-height:90dvh;overflow:auto;padding:18px}
+.handset .dialog{max-height:90dvh;overflow:auto;padding:18px;--muted:#495f69}
+.phone-desk .dialog{background:#f4f8f9}
+.phone-desk .dialog h2{font-size:20px}
+.phone-desk .dialog label{margin-top:16px;font-size:15px;font-weight:600}
+.phone-desk .dialog :is(input,select,textarea){
+  color:#132b34;background:#fff;border-color:#83989f;caret-color:#087e69;
+  -webkit-text-fill-color:currentColor
+}
+.phone-desk .dialog :is(input,textarea)::placeholder{color:#526973;opacity:1;-webkit-text-fill-color:currentColor}
+.phone-desk .dialog :is(input,select,textarea):focus{border-color:#087e69;box-shadow:0 0 0 3px #087e6926}
+.phone-desk .dialog :is(input,select,textarea):disabled{background:#e6edef;color:#415961;opacity:1}
+.phone-desk .dialog .textlink{color:#066a59}
+.phone-desk .dialog .footer{margin-top:16px}
 .handset .toast{top:max(12px,env(safe-area-inset-top));z-index:50}
 .handset .wall{padding:14px 10px calc(18px + env(safe-area-inset-bottom))}
 .handset .wall-grid{grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:10px;margin-top:12px}

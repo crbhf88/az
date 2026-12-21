@@ -49,6 +49,30 @@ await p.locator('.phone-sheet').waitFor()
 await btn('打开 Gmail').tap()
 await btn('切换设备').tap()
 await p.locator('aside').waitFor()
+const dialog=p.locator('form.dialog')
+for(const scheme of ['light','dark']){
+ await p.emulateMedia({colorScheme:scheme})
+ await p.locator('aside').getByRole('button',{name:'添加设备'}).tap()
+ await dialog.locator('input').fill('测试设备 01')
+ const ratios=await dialog.evaluate(form=>{
+   const luminance=rgb=>{
+     const channels=rgb.match(/\d+/g).slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+     return .2126*channels[0]+.7152*channels[1]+.0722*channels[2]
+   }
+   function contrast(el,pseudo){
+     const style=getComputedStyle(el,pseudo)
+     const bg=getComputedStyle(el).backgroundColor
+     const foreground=luminance(style.color)
+     const background=luminance(bg==='rgba(0, 0, 0, 0)'?getComputedStyle(form).backgroundColor:bg)
+     return (Math.max(foreground,background)+.05)/(Math.min(foreground,background)+.05)
+   }
+   return [...Array.from(form.querySelectorAll('h2,label,input,select,p,button'),el=>contrast(el)),
+     contrast(form.querySelector('input'),'::placeholder')]
+ })
+ assert(Math.min(...ratios)>=4.5,scheme+' dialog contrast: '+ratios.join(','))
+ await btn('取消').tap()
+ await btn('切换设备').tap()
+}
 await p.locator('aside .device').last().tap()
 await btn('全屏').tap();await btn('退出全屏').tap()
 await btn('多屏控制').tap()
