@@ -46,6 +46,8 @@ Route::prefix('api')->group(function () {
             Route::post('/', 'create')->middleware('throttle:12,1');
             Route::match(['patch','delete'], '{id}', 'change')->whereUuid('id');
             Route::post('{id}/{action}', 'change')->whereUuid('id')->whereIn('action',['start','stop','restart','enable-camera']);
+            Route::post('{id}/gmail/{operation}', 'gmail')->whereUuid('id')
+                ->whereIn('operation',['install','open'])->middleware('throttle:15,1,gmail');
             Route::get('{id}/stream','stream')->whereUuid('id');
             Route::post('{id}/camera/{operation}','camera')->whereUuid('id')
                 ->whereIn('operation',['start','frame','stop'])->middleware('throttle:1000,1,camera');

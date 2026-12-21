@@ -3,12 +3,15 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { ArrowLeft, Circle, Square, Play, Power, RotateCw, Camera, Maximize, ChevronLeft, ChevronRight, Search, MonitorSmartphone } from 'lucide-vue-next'
 import Screen from './Screen.vue'
 import WebCamera from './WebCamera.vue'
+import { usePhone } from './phone'
 import { api,session } from './api'
+const phone=usePhone(), filtersOpen=ref(false)
 const props=defineProps({devices:Array,dirs:Array,host:Object})
 const emit=defineEmits(['notify','refresh','expand','dialog'])
 const folder=ref(''),owner=ref(''),query=ref(''),status=ref(''),columns=ref(0),page=ref(0)
 const checked=ref([]),focus=ref(''),results=ref({}),progress=ref(''),busy=ref(false)
 const screens=new Map(), queues=new Map(), visible=ref(new Set())
+watch(phone,()=>columns.value=0)
 const states={running:'运行中',booting:'启动中',stopped:'已关机',error:'异常'}
 const actions={start:'启动',stop:'关机',restart:'重启'}
 const owners=computed(()=>[...new Set(props.devices.map(d=>d.owner.name))])
@@ -79,11 +82,11 @@ async function batch(action,ids=[...checked.value]){
 <template>
   <main class="wall">
     <div class="proxy-title">
-      <div><h1>多屏控制</h1><p>运行 {{host?.active||0}} / {{host?.limit||0}} 台 · 每页最多 {{size}} 路画面 · 点击画面独立输入</p></div>
-      <div class="layout-switch"><button v-for="k in [0,2,3,4]" :class="{chosen:columns===k}" :key="k" @click="columns=k">{{k?k+' 列':'自适应'}}</button></div>
+      <div><h1>多屏控制</h1><p>运行 {{host?.active||0}} / {{host?.limit||0}} 台 · 每页最多 {{size}} 路画面 · {{phone?'点击进入单屏':'点击画面独立输入'}}</p></div>
+      <div class="layout-switch"><button v-if="phone" :class="{chosen:filtersOpen || folder || owner || query || status}" @click="filtersOpen=!filtersOpen">筛选</button><button v-for="k in (phone?[1,2]:[0,2,3,4])" :class="{chosen:(columns||(phone?1:0))===k}" :key="k" @click="columns=k">{{k?k+' 列':'自适应'}}</button></div>
     </div>
     <section class="wall-controls">
-      <div class="filters">
+      <div class="filters" v-show="!phone||filtersOpen">
         <select aria-label="按目录筛选" v-model="folder"><option value="">全部目录</option><option v-for="d in dirs" :key="d.id" :value="d.id">{{d.name}}</option></select>
         <select v-if="session.role==='admin'" aria-label="按用户筛选" v-model="owner"><option value="">全部用户</option><option v-for="u in owners" :key="u">{{u}}</option></select>
         <select aria-label="按状态筛选" v-model="status"><option value="">全部状态</option><option v-for="(v,k) in states" :key="k" :value="k">{{v}}</option></select>
@@ -97,7 +100,7 @@ async function batch(action,ids=[...checked.value]){
         <div class="pager" v-if="pages>1"><button class="icon" :disabled="!page" @click="page--"><ChevronLeft/></button>{{page+1}} / {{pages}}<button class="icon" :disabled="page>=pages-1" @click="page++"><ChevronRight/></button></div>
       </div>
     </section>
-    <div class="wall-grid" :style="{'--cols':columns||Math.min(shown.length,3)||1}">
+    <div class="wall-grid" :style="{'--cols':columns||(phone?1:Math.min(shown.length,3))||1}">
       <section v-for="d in shown" :key="d.id" class="tile" :class="{selected:focus===d.id}" :data-device="d.id" v-viewport @pointerdown="focus=d.id">
         <div class="tile-title">
           <input type="checkbox" v-model="checked" :disabled="busy" :value="d.id" :aria-label="'选择 '+d.name">
@@ -106,15 +109,16 @@ async function batch(action,ids=[...checked.value]){
           <button class="icon" :disabled="busy" title="放大到单屏" @click="emit('expand',d.id)"><Maximize/></button>
         </div>
         <div class="stage">
+          <button v-if="phone&&d.state==='running'" class="enter-screen" :aria-label="'进入 '+d.name" @click="emit('expand',d.id)"></button>
           <template v-if="d.state==='running' && visible.has(d.id)">
-            <Screen :ref="el=>el?screens.set(d.id,el):screens.delete(d.id)" :device="d" :preview="focus!==d.id" @input="input(d.id,$event)" @notify="emit('notify',$event)"/>
-            <WebCamera v-if="focus===d.id" :device="d" @notify="emit('notify',$event)" @enable="emit('dialog',d.id,'camera')" @secure="emit('dialog',d.id,'secure')"/>
+            <Screen :ref="el=>el?screens.set(d.id,el):screens.delete(d.id)" :device="d" :preview="phone||focus!==d.id" @input="input(d.id,$event)" @notify="emit('notify',$event)"/>
+            <WebCamera v-if="!phone&&focus===d.id" :device="d" @notify="emit('notify',$event)" @enable="emit('dialog',d.id,'camera')" @secure="emit('dialog',d.id,'secure')"/>
           </template>
           <div v-else class="placeholder"><MonitorSmartphone :size="38"/><p>{{states[d.state]}}</p>
             <button v-if="d.state==='stopped'" class="primary" :disabled="busy" @click="batch('start',[d.id])"><Play/>启动</button>
           </div>
         </div>
-        <div class="tile-actions">
+        <div v-if="!phone" class="tile-actions">
           <button class="icon" v-for="[k,icon,label] in [['back',ArrowLeft,'返回'],['home',Circle,'主页'],['recent',Square,'最近任务'],['save',Camera,'截图']]" :key="k" :disabled="d.state!=='running'" :title="label" @click="k==='save'?screens.get(d.id)?.save():input(d.id,{key:k})"><component :is="icon"/></button>
         </div>
         <p v-if="results[d.id]" class="result" :class="{error:results[d.id].error}">{{results[d.id].text}}</p>

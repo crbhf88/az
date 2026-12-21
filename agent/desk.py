@@ -16,11 +16,11 @@ from pathlib import Path
 from PIL import Image
 
 if __package__:
-    from . import network, keyboard, camera
+    from . import network, keyboard, camera, gmail
 else:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import network, keyboard, camera
+    import network, keyboard, camera, gmail
 
 SOCKET = '/run/droiddesk/agent.sock'
 IMAGE = 'gg-redroid:13-gms-camera'
@@ -35,7 +35,7 @@ STREAMS = threading.BoundedSemaphore(4)
 LIMIT = int(os.environ.get('MAX_RUNNING', '2'))
 
 
-class Problem(Exception):
+class Problem(RuntimeError):
     pass
 
 
@@ -172,18 +172,19 @@ def route_network(name, data):
 
 def status(name, state):
     if state != 'running':
-        return {'state': 'stopped' if state in ('created', 'exited', None) else 'error'}
+        return {'state': 'stopped' if state in ('created', 'exited', None) else 'error', 'gmail':'unknown'}
     try:
         packages = docker('exec', name, '/system/bin/sh', '-c',
-                          'if [ "$(getprop sys.boot_completed)" = 1 ]; then pm list packages -e; getprop init.svc.desk-camera; fi',
+                          'if [ "$(getprop sys.boot_completed)" = 1 ]; then pm list packages -e; pm list packages -d com.google.android.gm | grep -Fxq package:com.google.android.gm && echo gmail-disabled; getprop init.svc.desk-camera; fi',
                           timeout=4).splitlines()
     except (Problem, sp.TimeoutExpired):
-        return {'state': 'booting'}
+        return {'state': 'booting','gmail':'unknown'}
     if not packages:
-        return {'state':'booting'}
+        return {'state':'booting','gmail':'unknown'}
     required = {'package:com.google.android.gms', 'package:com.google.android.gsf',
                 'package:com.android.vending'}
-    return {'state': 'running', 'gms': required.issubset(packages), 'camera': 'running' in packages}
+    return {'state': 'running', 'gms': required.issubset(packages),
+            'gmail': 'disabled' if 'gmail-disabled' in packages else gmail.status(name, 'package:'+gmail.PACKAGE in packages), 'camera': 'running' in packages}
 
 
 def overview(ids):
@@ -264,7 +265,8 @@ class Handler(BaseHTTPRequestHandler):
             action = data['action']
             if action == 'diagnostics':
                 images = set(docker('image','ls','--format','{{.Repository}}:{{.Tag}}').splitlines())
-                result = {'agent':True,'docker':True,'binder':Path('/sys/module/binder_linux').exists(),
+                result = {'agent':True,'docker':True,'binder':any(
+                    line.split()[-1:] == ['binder'] for line in Path('/proc/filesystems').read_text().splitlines()),
                           'android':IMAGE in images,'gateway':network.IMAGE in images}
             elif action == 'list':
                 result = overview(data['ids'])
@@ -275,6 +277,10 @@ class Handler(BaseHTTPRequestHandler):
                 if action == 'camera-start' and not status(name, containers().get(name)).get('camera'):
                     raise Problem('请重启此设备以启用安卓相机服务')
                 result = camera.handle(name,data)
+            elif action in ('gmail-install','gmail-open'):
+                if containers().get(name) != 'running' or not gmail.available(name):
+                    raise Problem('设备尚未启动完成')
+                result=gmail.handle(name, action)
             elif action == 'proxy-fetch':
                 result = network.fetch(data['source'])
             elif action == 'proxy-test':
@@ -283,12 +289,14 @@ class Handler(BaseHTTPRequestHandler):
                 result = route_network(device_name(data['id']),data)
             else:
                 result = lifecycle(action, device_name(data['id']), data['resolution'],data.get('isolated') is True)
+                if result.get('running'):
+                    gmail.schedule(name)
             self.reply(result)
         except (KeyError, ValueError, TypeError):
             self.reply({'message': '操作参数无效'}, 422)
-        except (Problem, network.NetworkError, keyboard.InputError, camera.CameraError) as exc:
+        except (Problem, network.NetworkError, keyboard.InputError, camera.CameraError, gmail.GmailError) as exc:
             self.reply({'message': str(exc)}, 409)
-        except (sp.TimeoutExpired, OSError):
+        except (sp.SubprocessError, OSError):
             self.reply({'message': '容器服务响应超时，请刷新设备列表'}, 503)
 
     def do_GET(self):
@@ -334,4 +342,5 @@ if __name__ == '__main__':
     Path(SOCKET).unlink(missing_ok=True)
     with socketserver.ThreadingUnixStreamServer(SOCKET, Handler) as server:
         os.chmod(SOCKET, 0o660)
+        threading.Thread(target=gmail.startup, args=(containers,), daemon=True).start()
         server.serve_forever()

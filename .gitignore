@@ -21,3 +21,7 @@ __pycache__/
 auth.json
 .npmrc
 .DS_Store
+
+/gmail*.apk
+*.xapk
+/agent/apps/

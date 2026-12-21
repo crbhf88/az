@@ -98,6 +98,10 @@ async function start() {
     frame(active)
   } catch(e) { fail(active,e) }
 }
+defineExpose({phase,facing,
+  toggle:()=>phase.value==='off'?start():stop(),
+  flip:()=>{if(phase.value==='off') facing.value=facing.value==='user'?'environment':'user'}
+})
 function visibility() {if(document.hidden) stop()}
 onMounted(()=>{
   document.addEventListener('visibilitychange',visibility)

@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { ArrowRight, Smartphone, Plus, Search, ChevronDown, Power, RotateCw, Pencil, Trash2, X, Check, Eye, EyeOff,
+import { Mail, Menu, Ellipsis, Video, VideoOff, SwitchCamera, LayoutGrid, ArrowRight, Smartphone, Plus, Search, ChevronDown, Power, RotateCw, Pencil, Trash2, X, Check, Eye, EyeOff,
   Camera, Maximize, Minimize, Volume1, Volume2, Keyboard, Store, LoaderCircle, LogOut, KeyRound, ArrowLeft,
   Circle, Square, RefreshCw, LockKeyhole, UserRound, MonitorSmartphone, Sun, CheckCircle2, AlertCircle, Server } from 'lucide-vue-next'
 import Wall from './Wall.vue'
@@ -11,11 +11,29 @@ import WebCamera from './WebCamera.vue'
 import Screen from './Screen.vue'
 import { api, init, session } from './api.js'
 
+import { usePhone } from './phone'
+const phone=usePhone(), drawer=ref(false), more=ref(false), camera=ref(), typing=ref(false)
+const viewport=ref({})
+function resize(){
+  const v=window.visualViewport
+  viewport.value = v && v.scale===1 ? {height:v.height+'px',top:v.offsetTop+'px'} : {}
+}
+onMounted(()=>{
+  resize()
+  window.visualViewport?.addEventListener('resize',resize)
+  window.visualViewport?.addEventListener('scroll',resize)
+})
+onUnmounted(()=>{
+  window.visualViewport?.removeEventListener('resize',resize)
+  window.visualViewport?.removeEventListener('scroll',resize)
+})
+function closePanels(){drawer.value=more.value=false}
 const secureUrl = 'https://' + window.location.hostname + '/'
 const catalog=ref({proxies:[],pools:[],logs:[]}), managing=ref('')
 const dirs=ref([]), folder=ref(''), maxRunning=ref(null)
 const editableDirs=ref([])
 function view(page){
+  closePanels()
   modal.value=''; expanded.value=false; managing.value=page
   if(!page) refresh()
 }
@@ -36,6 +54,7 @@ function showDevices(name) {
   view('')
 }
 function showProxies() {
+  closePanels()
   modal.value=''
   expanded.value=false
   managing.value='proxy'
@@ -45,7 +64,7 @@ const busy = ref(false), error = ref(''), offline = ref(''), toast = ref('')
 const devices = ref([]), selected = ref(''), host = ref(null), query = ref('')
 const menu = ref(false), modal = ref(''), form = ref({}), screen = ref(), expanded = ref(false)
 const active = computed(() => devices.value.find(d => d.id === selected.value))
-const list = computed(() => devices.value.filter(d => d.name.toLowerCase().includes(query.value.trim().toLowerCase())))
+const list = computed(() => devices.value.filter(d => (!folder.value || d.directory_id===folder.value) && d.name.toLowerCase().includes(query.value.trim().toLowerCase())))
 const online = computed(() => active.value?.state === 'running')
 const stateMap = { running:'运行中', stopped:'已关机', booting:'启动中', error:'异常' }
 const routeName=computed(()=>{
@@ -65,6 +84,35 @@ async function networkAction(action) {
     await refresh()
     await loadCatalog()
   } catch(e) { notify(e.message) } finally { busy.value=false }
+}
+watch([phone,selected,online,managing,()=>session.name],()=>{
+  closePanels()
+  typing.value=false
+  expanded.value=false
+})
+const gmailLabel=computed(()=>({
+  installed:'打开 Gmail', unavailable:'未配置 Gmail', installing:'正在安装', failed:'重试安装', disabled:'Gmail 已停用'
+})[active.value?.gmail] || '安装 Gmail')
+const gmailBusy=computed(()=>busy.value || ['unavailable','installing','disabled'].includes(active.value?.gmail))
+async function gmail(){
+  const d=active.value
+  if(!online.value || gmailBusy.value) return
+  more.value=false
+  busy.value=true
+  const launch=d.gmail==='installed'
+  try{
+    const result=await api('devices/'+d.id+'/gmail/'+(launch?'open':'install'),'POST')
+    if(!launch){
+      notify(result.gmail==='installed'?'Gmail 已安装':'Gmail 正在后台安装')
+      await refresh()
+    }
+  }catch(e){notify(e.message)}finally{busy.value=false}
+}
+function useTool(key){
+  closePanels()
+  if(key==='save')screen.value?.save()
+  else if(key==='text')open('text')
+  else input({key})
 }
 const titles = {secure:'需要安全访问',camera:'启用安卓摄像头',network:'设备代理',create:'添加设备',edit:'编辑设备',delete:'删除设备',password:'修改密码',text:'发送文本',stop:'关闭设备',restart:'重启设备'}
 const tools = [
@@ -113,6 +161,7 @@ watch(() => session.name, name => {
 function escape(e) {
   if (e.key === 'Escape' && !busy.value) {
     if (modal.value) modal.value = ''
+    else if (more.value||drawer.value) closePanels()
     else if (menu.value) menu.value = false
     else expanded.value = false
   }
@@ -142,6 +191,7 @@ async function signOut() {
   catch (e) { notify(e.message) }
 }
 async function open(type) {
+  closePanels()
   menu.value = false
   error.value = ''
   const d = active.value
@@ -256,8 +306,8 @@ async function submit(type = modal.value) {
       </form>
     </section>
   </main>
-  <div v-else class="desk" @click="menu=false">
-    <header>
+  <div v-else class="desk" :class="{handset:phone,'phone-desk':phone&&!managing}" :style="phone&&!managing?viewport:null" @click="menu=false">
+    <header v-if="!phone||managing">
       <div class="brand"><img src="/logo.svg" alt="">{{session.site}}</div>
       <span class="divider"></span><nav class="desk-tabs">
         <button :class="{current:!managing}" @click="showDevices()">设备管理</button>
@@ -278,7 +328,16 @@ async function submit(type = modal.value) {
     <Admin v-else-if="managing==='admin' && session.role==='admin'" @notify="notify" @updated="refresh"/>
     <Proxies v-else-if="managing==='proxy'" :catalog="catalog" :devices="devices" @load="loadCatalog" @notify="notify" @devices="showDevices()" @openDevice="showDevices"/>
     <main v-else class="workspace">
-      <aside>
+      <div v-if="phone&&!expanded" class="phone-head">
+        <button aria-label="切换设备" @click="drawer=true"><Menu/></button>
+        <button class="phone-name" @click="drawer=true"><strong>{{active?.name||'设备列表'}}</strong><ChevronDown :size="15"/></button>
+        <span v-if="active" :class="['status',active.state]">{{stateMap[active.state]}}</span>
+        <button aria-label="多屏控制" @click="view('wall')"><LayoutGrid/></button>
+        <button v-if="active" aria-label="全屏" @click="expanded=true"><Maximize/></button>
+      </div>
+      <div v-if="phone&&drawer" class="phone-shade" @click="closePanels"></div>
+      <aside v-show="!phone||drawer" :role="phone?'dialog':null" aria-label="设备列表">
+        <div class="drawer-head" v-if="phone"><img src="/logo.svg" alt=""/><b>{{session.site}}</b><button aria-label="关闭设备列表" @click="closePanels"><X/></button></div>
         <div class="row"><h2>{{session.role==='admin'?'全部设备':'我的设备'}} <span class="count">{{list.length}}</span></h2>
           <button class="icon" title="刷新" @click="refresh"><RefreshCw/></button></div>
         <select class="folder-filter" aria-label="设备目录" v-model="folder" @change="query='';selected=devices.find(d=>!folder||d.directory_id===folder)?.id||''">
@@ -287,7 +346,7 @@ async function submit(type = modal.value) {
         <div class="field search"><Search/><input v-model="query" type="search" placeholder="搜索设备"></div>
         <button class="primary" :disabled="!dirs.length" @click="open('create')"><Plus/>添加设备</button>
         <div class="list">
-          <button v-for="d in list" :key="d.id" :class="['device', {chosen:d.id===selected}]" @click="selected=d.id">
+          <button v-for="d in list" :key="d.id" :class="['device', {chosen:d.id===selected}]" @click="selected=d.id;drawer=false">
             <span class="symbol"><Smartphone :size="22"/></span>
             <span class="metadata"><strong>{{d.name}}</strong><small>{{dirs.find(x=>x.id===d.directory_id)?.name}} · {{d.owner.name}}</small></span>
             <span :class="['status', d.state]">{{stateMap[d.state]}}</span>
@@ -297,6 +356,11 @@ async function submit(type = modal.value) {
         <div class="host" v-if="host"><div class="row"><span><Server/>主机资源</span><span>{{host.active}} / {{host.limit}} 台运行</span></div>
           <div class="meter"><i :style="{width:100*host.active/host.limit+'%'}"></i></div>
           <small>可用内存 {{(host.memory/1024).toFixed(1)}} GB <span v-if="maxRunning">个人上限 {{maxRunning}} 台</span></small>
+        </div>
+        <div v-if="phone" class="drawer-links">
+          <button @click="view('wall')">多屏控制</button><button @click="showProxies">代理管理</button>
+          <button v-if="session.role==='admin'" @click="view('admin')">系统管理</button>
+          <button @click="open('password')">修改密码</button><button @click="signOut">退出登录</button>
         </div>
       </aside>
       <section v-if="active" :class="['panel',{expanded}]">
@@ -329,11 +393,12 @@ async function submit(type = modal.value) {
         <div class="stage">
           <button class="expand" :title="expanded?'退出全屏':'全屏'" @click="expanded=!expanded"><Minimize v-if="expanded"/><Maximize v-else/></button>
           <template v-if="online">
-            <Screen ref="screen" :key="active.id" :device="active" @input="input" @notify="notify"/>
-            <WebCamera :key="'camera-'+active.id" :device="active" @notify="notify" @enable="open('camera')" @secure="open('secure')"/>
+            <Screen ref="screen" :mobile="phone" @typing="typing=$event" :key="active.id" :device="active" @input="input" @notify="notify"/>
+            <WebCamera ref="camera" :key="'camera-'+active.id" :device="active" @notify="notify" @enable="open('camera')" @secure="open('secure')"/>
             <div class="tools">
               <button v-for="[key,label,icon] in tools" :key="key" :title="label" :aria-label="label"
-                @click="key==='save'?screen.save():key==='text'?open('text'):input({key})"><component :is="icon"/></button>
+                @click="useTool(key)"><component :is="icon"/></button>
+              <button :aria-label="gmailLabel" :title="gmailLabel" :disabled="gmailBusy" @click="gmail"><Mail/></button>
             </div>
             <div class="navkeys">
               <button title="返回" @click="input({key:'back'})"><ArrowLeft/></button>
@@ -345,9 +410,45 @@ async function submit(type = modal.value) {
           <div v-else class="placeholder"><Smartphone :size="42"/><h3>{{active.state==='stopped'?'设备已关机':'设备状态异常'}}</h3>
             <button :disabled="busy" class="primary" @click="submit('start')"><Power/>启动设备</button></div>
         </div>
+        <div v-if="phone" class="phone-dock">
+          <button aria-label="返回" :disabled="!online" @click="input({key:'back'})"><ArrowLeft/></button>
+          <button aria-label="主屏幕" :disabled="!online" @click="input({key:'home'})"><Circle/></button>
+          <button aria-label="最近任务" :disabled="!online" @click="input({key:'recent'})"><Square/></button>
+          <button aria-label="手机键盘" :aria-pressed="typing" :disabled="!online" @pointerdown.prevent @click="screen?.toggleKeyboard()"><Keyboard/></button>
+          <button aria-label="更多工具" :class="{recording:camera?.phase!=='off'&&online&&camera}" @click="more=true"><Ellipsis/></button>
+          <button v-if="expanded" aria-label="退出全屏" @click="expanded=false"><Minimize/></button>
+        </div>
       </section>
       <section v-else class="panel placeholder"><MonitorSmartphone :size="48"/><h2>{{offline?'控制服务未连接':host?(dirs.length?'当前目录暂无设备':'请联系管理员分配目录'):'正在加载'}}</h2>
         <button v-if="host && dirs.length" class="primary" @click="open('create')"><Plus/>添加设备</button></section>
+      <div v-if="phone&&more&&active" class="phone-shade sheet-wrap" @click.self="closePanels">
+        <section class="phone-sheet" role="dialog" aria-label="更多工具">
+          <div class="row"><strong>{{active.name}}</strong><button aria-label="关闭工具" @click="closePanels"><X/></button></div>
+          <small>Android 13 · {{active.resolution}} · {{active.gms?'Google 服务已启用':'Google 服务待检测'}}</small>
+          <div class="sheet-tools" v-if="online">
+            <button @click="gmail" :disabled="gmailBusy"><Mail/>{{gmailLabel}}</button>
+            <button @click="more=false;camera?.toggle()"><Video v-if="camera?.phase==='off'"/><VideoOff v-else/>{{camera?.phase==='off'?'共享摄像头':'停止共享'}}</button>
+            <button @click="camera?.flip()" :disabled="camera?.phase!=='off'"><SwitchCamera/>{{camera?.facing==='user'?'前置镜头':'后置镜头'}}</button>
+            <button v-for="[key,label,icon] in tools" :key="key" @click="useTool(key)"><component :is="icon"/>{{key==='store'?'Google Play':label}}</button>
+          </div>
+          <div class="network-bar">
+            <button @click="open('network')"><Globe2/>{{routeName}}<ChevronDown/></button>
+            <template v-if="active.network?.route">
+              <span class="protected"><ShieldCheck/>禁止直连</span>
+              <span>{{active.network.exit_ip||networkState[active.network.status]}}</span>
+              <button :disabled="busy||!online" @click="networkAction('network/test')">检测出口</button>
+              <button :disabled="busy||!online" @click="networkAction('proxy/rotate')">切换线路</button>
+            </template>
+          </div>
+          <div class="sheet-actions">
+            <button @click="open('edit')"><Pencil/>编辑</button>
+            <template v-if="online||active.state==='booting'">
+              <button @click="open('restart')"><RotateCw/>重启</button><button @click="open('stop')"><Power/>关机</button>
+            </template>
+            <button class="danger" @click="open('delete')"><Trash2/>删除</button>
+          </div>
+        </section>
+      </div>
     </main>
     <div class="backdrop" v-if="modal" @click.self="!busy && (modal='')">
       <form class="dialog" @submit.prevent="submit()" role="dialog" aria-modal="true">

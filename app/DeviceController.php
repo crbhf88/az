@@ -148,6 +148,14 @@ final class DeviceController {
         return Agent::call('input', $device, $r->only('key','x','y','endX','endY','duration','text'));
     }
 
+    public function gmail(Request $r, string $id, string $operation) {
+        $user=$r->user();
+        $device=Access::devices($user)->findOrFail($id);
+        $result=Agent::call('gmail-'.$operation,$device);
+        Access::log($user,$operation==='install'?'请求安装 Gmail':'打开 Gmail',$device->name.' · '.$id);
+        return response()->json($result,$operation==='install'?202:200);
+    }
+
     public function camera(Request $r, string $id, string $operation) {
         $device = Access::devices($r->user())->findOrFail($id);
         abort_unless($r->isSecure() || in_array($r->ip(), ['127.0.0.1','::1'], true), 403, '请使用 HTTPS 或本机地址开启摄像头');

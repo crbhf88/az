@@ -1,8 +1,8 @@
 <script setup>
 import { ref, onUnmounted, onMounted, watch } from 'vue'
 import { LoaderCircle, WifiOff } from 'lucide-vue-next'
-const props = defineProps({ device: Object, preview:Boolean })
-const emit = defineEmits(['input','notify'])
+const props = defineProps({ device: Object, preview:Boolean, mobile:Boolean })
+const emit = defineEmits(['input','notify','typing'])
 const canvas = ref()
 const state = ref('connecting')
 const keyboard = ref()
@@ -49,6 +49,24 @@ function blur() {
   flush()
   focused.value = composing = false
   if (keyboard.value) keyboard.value.value = ''
+}
+function toggleKeyboard(){
+  const el=keyboard.value
+  if(!el || el.disabled) return
+  if(focused.value) el.blur()
+  else el.focus({preventScroll:true})
+}
+watch(focused,on=>emit('typing',on))
+watch(()=>props.mobile,()=>keyboard.value?.blur())
+function beforeInput(e){
+  if (!props.mobile || e.isComposing || composing) return
+  const key = {deleteContentBackward:'delete',deleteContentForward:'forwardDelete',insertLineBreak:'enter',insertParagraph:'enter'}[e.inputType]
+  if(key && e.cancelable) {
+    e.preventDefault()
+    collect()
+    flush()
+    emit('input',{key})
+  }
 }
 function keydown(e) {
   if (state.value !== 'live') return
@@ -114,6 +132,7 @@ async function stream() {
       if (el.width !== bitmap.width || el.height !== bitmap.height) {
         el.width = bitmap.width
         el.height = bitmap.height
+        el.style.setProperty('--screen-ratio', String(el.width/el.height))
       }
       el.getContext('2d').drawImage(bitmap,0,0)
       bitmap.close()
@@ -156,16 +175,18 @@ function point(e) {
 }
 function press(e) {
   if (e.button !== 0 || !e.isPrimary || state.value !== 'live') return
+  if(props.mobile) e.preventDefault()
   flush()
   canvas.value.setPointerCapture(e.pointerId)
-  down = { ...point(e), t:performance.now(), id:e.pointerId }
+  down = { ...point(e), width:canvas.value.clientWidth,height:canvas.value.clientHeight,t:performance.now(), id:e.pointerId }
 }
 function release(e) {
   if (!down || down.id !== e.pointerId) return
-  const { x, y, t } = down
+  const { x, y, t, width, height } = down
   down = null
   if (state.value !== 'live') return
-  keyboard.value.focus({preventScroll:true})
+  if(canvas.value.clientWidth!==width || canvas.value.clientHeight!==height) return
+  if(!props.mobile) keyboard.value.focus({preventScroll:true})
   const end = point(e)
   const duration = Math.min(2500, Math.max(70, Math.round(performance.now()-t)))
   emit('input', Math.hypot(end.x-x,end.y-y)<12 && duration<450 ?
@@ -178,7 +199,7 @@ function save() {
   a.href = canvas.value.toDataURL()
   a.click()
 }
-defineExpose({save})
+defineExpose({save,toggleKeyboard})
 onMounted(() => { document.addEventListener('visibilitychange',visibility); stream() })
 onUnmounted(() => {
   closed = true
@@ -193,7 +214,7 @@ onUnmounted(() => {
 </script>
 <template>
   <div class="live"><i/> LIVE <span>{{ focused ? '键盘已连接 · Esc 退出' : '点击画面后可打字' }}</span></div>
-  <textarea ref="keyboard" class="keyboard-sink" aria-label="向安卓输入文字" tabindex="-1" inputmode="none"
+  <textarea ref="keyboard" class="keyboard-sink" aria-label="向安卓输入文字" tabindex="-1" :inputmode="mobile?'text':'none'" @beforeinput="beforeInput"
     autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="state!=='live'"
     @focus="focused=true" @blur="blur" @keydown="keydown" @input="!$event.isComposing && collect()"
     @paste.prevent="append($event.clipboardData.getData('text/plain'))"

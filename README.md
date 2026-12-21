@@ -10,6 +10,28 @@ DroidDesk 是基于 reDroid、Laravel、Vue 和 Python 的安卓模拟器管理�
 
 用户可以在获授权的目录中创建设备，同目录成员仅看到自己的设备。管理员可操作全部设备并在「编辑」中移动设备。移动时必须保证原所有者有目标目录权限。撤销授权前先移走该用户在目录中的设备，删除目录前先清空目录。设备的所有者、代理配置不会随目录变更。管理员代管他人设备时只能检测或轮换当前线路，代理绑定由设备所有者修改。
 
+## 手机上的操作
+
+手机默认打开单台设备。点左上角菜单或设备名打开设备抽屉，可以切换目录、搜索和添加设备。右上角进入多屏或全屏。横屏时导航键移至右侧。多屏支持单列、双列、筛选和批量操作，点预览画面返回单屏。
+
+点安卓输入框后可直接用安卓键盘。要用手机本机输入法，点控制栏的键盘图标，支持中文、粘贴、回车和退格。更多工具里可以共享摄像头、切换镜头、打开 Gmail、截图、设置代理及管理设备。共享时更多工具旁会出现红点。
+
+## Gmail 预装
+
+Gmail 为可选的私有部署资源。仓库不包含 APK。此版使用 Google 签名的 Gmail 2026.12.07.1044564123.Release（版本号 66261326）通用单包，要求含 x86_64 原生库。使用有权安装的原版包，构建机需要 aapt、apksigner 和 sha256sum。在项目根目录运行以下命令。若分开发行，在构建机验证后通过 SSH 复制，接收端核对同一摘要再安装。
+
+```bash
+apk=/path/to/gmail.apk
+./deploy/verify-gmail.sh "$apk" &&
+sudo install -d -o root -g www -m 0750 /opt/droiddesk/apps &&
+sudo install -o root -g www -m 0640 "$apk" /opt/droiddesk/apps/gmail.apk &&
+sudo systemctl restart droiddesk
+```
+
+每次安装前都会核对固定的 SHA-256。更新安装包需验证新版本适配和 Google 签名，更新 agent/gmail.py 内的摘要并重新部署控制服务。不要把 APK、签名密钥、数据库密码或登录信息放进仓库。
+
+控制服务启动时处理运行中的设备，新设备在首次启动完成后自动安装。仅将安装结果标记写入各设备独立数据卷。不会自动登录 Google 账号或覆盖已有 Gmail。卸载后可在「更多工具」手动补装。安装失败不影响安卓启动，检查安装包和存储空间后可重试。未配置安装包时现有 Gmail 仍可打开。
+
 ## 多屏控制
 
 打开「多屏控制」选择目录、状态及列数，管理员还可以按用户过滤。点击画面独立操作，键盘只发往当前输入焦点，点击右上角放大回到单屏。每页最多展示 4 台，服务端所有用户共用 4 路实时画面。选中设备走原尺寸画面，其他设备使用低帧率预览。切换焦点或离开页面会结束当前摄像头共享。
@@ -90,6 +112,8 @@ location / { try_files $uri $uri/ /index.php?$query_string; }
 
 ## 管理接口和测试
 
+在安装了 Playwright 和 Chromium 的构建机上，完成前端构建后可运行 `node tests/mobile.cjs`。脚本使用本地模拟数据测试触控、手机输入、设备切换、Gmail 快捷入口、多屏及横竖屏布局，无需连接实际设备。
+
 在已安装 Composer 依赖且没有配置站点的源码副本中，可使用临时应用密钥运行测试。PHP 测试需要 pdo_sqlite，Python 测试需要 Pillow。
 
 ```bash
@@ -113,7 +137,9 @@ unset APP_KEY
 | GET /api/admin/logs | 最近 150 条操作日志 |
 | POST /api/devices/batch | action 取 start、stop 或 restart，ids 为设备 UUID 数组，results 按设备返回结果 |
 | POST /api/login | name、password 登录 |
-| GET /api/devices | 设备、状态、Google 包检测和主机可用内存 |
+| GET /api/devices | 设备状态、Google 服务、可用内存和 gmail 状态（installed / installing / missing / unavailable / failed / disabled / unknown） |
+| POST /api/devices/{id}/gmail/install | 异步安装或补装 Gmail，返回 HTTP 202，轮询设备列表查看结果 |
+| POST /api/devices/{id}/gmail/open | 打开当前设备中的 Gmail |
 | POST /api/devices | name、directory_id、resolution 创建并启动，分辨率可选 540x960、720x1280、1080x1920 |
 | PATCH /api/devices/{id} | 同时提交 name、resolution，管理员可附带 directory_id 移动设备 |
 | POST /api/devices/{id}/start 或 stop 或 restart | 对指定设备执行开机、关机或重启 |

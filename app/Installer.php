@@ -76,7 +76,7 @@ final class Installer {
                 CURLOPT_POSTFIELDS=>'{"action":"diagnostics"}',CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>8]);
             $probe=json_decode((string)curl_exec($ch),true)?:[];
         }
-        foreach(['agent'=>'Python 控制服务与 Pillow','docker'=>'Docker','binder'=>'Android Binder','android'=>'安卓与摄像头镜像','gateway'=>'代理网关镜像'] as $k=>$label)
+        foreach(['agent'=>'Python 控制服务与 Pillow','docker'=>'Docker','binder'=>'Android BinderFS（需支持独立设备挂载）','android'=>'安卓与摄像头镜像','gateway'=>'代理网关镜像'] as $k=>$label)
             $checks[$label]=($probe[$k]??false)===true;
         return $checks;
     }

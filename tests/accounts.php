@@ -21,7 +21,9 @@ function req(User $user,array $data=[],string $method='POST'):Request {
     return $r;
 }
 function rejects(callable $fn,int $code,string $label) {
-    try { $fn(); } catch(HttpException $e) { checkCase($e->getStatusCode()===$code,$label); return; }
+    try { $fn(); } catch(\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+        checkCase($code===404,$label); return;
+    } catch(HttpException $e) { checkCase($e->getStatusCode()===$code,$label); return; }
     throw new RuntimeException($label);
 }
 function account(string $name): User {
@@ -45,6 +47,8 @@ Http::fake(function($r) use(&$running) {
     }
     if (in_array($p['action'],['start','restart','create'])) $running[$p['id']]=true;
     elseif($p['action']==='stop') unset($running[$p['id']]);
+    elseif ($p['action']==='gmail-install') return Http::response(['gmail'=>'installing']);
+    elseif ($p['action']==='gmail-open') return Http::response(['ok'=>true]);
     else throw new RuntimeException('unexpected action');
     return Http::response(['ok'=>true]);
 });
@@ -69,3 +73,7 @@ rejects(fn()=>$devices->change(req($admin,$input,'PATCH'),$second),403,'move req
 $devices->change(req($admin,$input,'PATCH'),$first);
 checkCase(Access::devices($a)->first()->directory_id===1,'admin move preserves owner');
 checkCase(DB::table('operation_logs')->where('action','批量关机')->exists(),'batch audit');
+rejects(fn()=>$devices->gmail(req($b,[]),$first,'install'),404,'cross-user Gmail install denied');
+rejects(fn()=>$devices->gmail(req($b,[]),$first,'open'),404,'cross-user Gmail open denied');
+checkCase($devices->gmail(req($a,[]),$first,'install')->status()===202,'owner can request Gmail install');
+checkCase($devices->gmail(req($admin,[]),$second,'open')->status()===200,'admin can open Gmail');
