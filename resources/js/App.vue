@@ -38,7 +38,9 @@ const navigation=computed(()=>[
 ])
 const dirs=ref([]), folder=ref(''), maxRunning=ref(null)
 const editableDirs=ref([])
-function view(page){
+const adminTab=ref('users')
+function view(page,tab='users'){
+  if(page==='admin') adminTab.value=tab
   closePanels()
   modal.value=''; expanded.value=false; managing.value=page
   if(!page) refresh()
@@ -343,7 +345,7 @@ async function submit(type = modal.value) {
     </header>
     <div v-if="offline" class="warn">{{offline}}<button @click="refresh">重试</button></div>
     <Wall v-if="managing==='wall'" :devices="devices" :dirs="dirs" :host="host" @notify="notify" @refresh="refresh" @expand="expandDevice" @dialog="wallDialog"/>
-    <Admin :host="host" v-else-if="managing==='admin' && session.role==='admin'" @notify="notify" @updated="refresh"/>
+    <Admin :initial-tab="adminTab" :host="host" v-else-if="managing==='admin' && session.role==='admin'" @notify="notify" @updated="refresh"/>
     <Proxies v-else-if="managing==='proxy'" :catalog="catalog" :devices="devices" @load="loadCatalog" @notify="notify" @devices="showDevices()" @openDevice="showDevices"/>
     <main v-else class="workspace">
       <div v-if="phone&&!expanded" class="phone-head">
@@ -373,7 +375,10 @@ async function submit(type = modal.value) {
         </div>
         <div class="host" v-if="host"><div class="row"><span><Server/>主机资源</span><span>{{host.active}} / {{host.limit}} 台运行</span></div>
           <div class="meter"><i :style="{width:Math.min(100,100*host.active/Math.max(1,host.limit))+'%'}"></i></div>
-          <small>可用内存 {{(host.memory/1024).toFixed(1)}} GB <span v-if="maxRunning">个人上限 {{maxRunning}} 台</span></small>
+          <div class="row">
+            <small>可用内存 {{(host.memory/1024).toFixed(1)}} GiB <span v-if="maxRunning">个人上限 {{maxRunning}} 台</span></small>
+            <button v-if="session.role==='admin'" class="textlink" @click="view('admin','resources')">调整主机上限</button>
+          </div>
         </div>
         <div v-if="phone" class="drawer-links">
           <button v-for="item in navigation.slice(1)" :key="item.id" @click="view(item.id)"><component :is="item.icon"/>{{item.name}}</button>
@@ -425,6 +430,10 @@ async function submit(type = modal.value) {
           </template>
           <div v-else-if="active.state==='booting'" class="placeholder"><LoaderCircle class="spin" :size="35"/><h3>正在启动 Android</h3><p>首次启动需要一些时间，画面会自动连接</p></div>
           <div v-else class="placeholder"><Smartphone :size="42"/><h3>{{active.state==='stopped'?'设备已关机':'设备状态异常'}}</h3>
+            <template v-if="host && host.active>=host.limit">
+              <p>主机已运行 {{host.active}} 台，上限 {{host.limit}} 台</p>
+              <button v-if="session.role==='admin'" class="outline" @click="view('admin','resources')"><Settings2/>调整主机上限</button>
+            </template>
             <button :disabled="busy" class="primary" @click="submit('start')"><Power/>启动设备</button></div>
         </div>
         <div v-if="phone" class="phone-dock">
@@ -481,7 +490,7 @@ async function submit(type = modal.value) {
           <p v-if="modal==='edit'">修改分辨率前请先关机，设备数据会保留。</p>
           <template v-else>
             <label class="tick auto-start"><input type="checkbox" v-model="form.auto_start">创建后尝试开机</label>
-            <p v-if="form.auto_start && host && host.active>=host.limit">主机运行名额已满，设备将保存为关机状态。</p>
+            <p v-if="form.auto_start && host && host.active>=host.limit">主机运行名额已满（{{host.active}} / {{host.limit}} 台），设备将保存为关机状态。<template v-if="session.role==='admin'">可在「系统管理 → 主机资源」调整上限。</template></p>
             <p v-else>Android 13 · 已集成 Google Play 服务。{{form.auto_start?'达到配额或内存不足时仅创建。':'稍后可手动开机。'}}</p>
           </template>
         </template>

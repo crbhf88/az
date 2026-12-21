@@ -6,6 +6,7 @@ const browser=await chromium.launch({args:['--disable-dev-shm-usage','--disable-
 try{
 const p=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:844}})
 const errors=[],events=[]
+let role='admin'
 let limits={max_running:2,cpus:3,memory_mib:2400,min_available_mib:1100}
 p.on('pageerror',e=>errors.push(e.message))
 p.setDefaultTimeout(7000)
@@ -18,7 +19,7 @@ const list=[1,2].map(i=>({id:'test'+i,directory_id:1,name:'设备 '+i,owner:{nam
 await p.route('http://desk.test/**',r=>{
  const req=r.request(),url=new URL(req.url()),path=url.pathname
  if(!path.startsWith('/api/')) return r.fulfill({path:process.cwd()+'/public'+(path==='/'?'/index.html':path)})
- if(path==='/api/session') return r.fulfill({json:{name:'admin',id:1,role:'admin',site:'DroidDesk'}})
+ if(path==='/api/session') return r.fulfill({json:{name:'admin',id:1,role,site:'DroidDesk'}})
  if(path==='/api/admin/resources'){
    if(req.method()==='PUT')limits=req.postDataJSON()
    return r.fulfill({json:{limits,cores:4,total_mib:7945,memory:3000,active:2}})
@@ -142,8 +143,8 @@ await btn('取消').tap()
 await btn('打开导航').tap()
 await p.locator('header.sidebar').waitFor()
 await btn('系统管理').tap()
-await btn('主机资源').tap()
-const count=p.getByLabel('同时运行上限',{exact:true})
+await btn('调整主机上限').tap()
+const count=p.getByLabel('主机同时运行上限（台）',{exact:true})
 await count.waitFor()
 assert.equal(await count.inputValue(),'2')
 for(const width of [320,390,1280]){
@@ -152,7 +153,16 @@ for(const width of [320,390,1280]){
  assert(await p.locator('.proxy-table').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
  assert(await p.evaluate(()=>document.documentElement.scrollWidth===innerWidth))
 }
-await count.fill('3')
+await btn('增加一台').click()
+assert.equal(await count.inputValue(),'3')
+assert(await p.getByText('2 台 → 3 台，尚未保存').isVisible())
+await btn('减少一台').click()
+assert(await btn('保存设置').isDisabled())
+await count.fill('101')
+assert(!await count.evaluate(el=>el.checkValidity()))
+assert(await btn('增加一台').isDisabled())
+await count.fill('1')
+assert(await btn('减少一台').isDisabled())
 await btn('撤销修改').click()
 assert.equal(await count.inputValue(),'2')
 await count.fill('3')
@@ -166,6 +176,22 @@ await p.setViewportSize({width:390,height:844})
 await btn('打开导航').tap()
 await btn('设备管理').tap()
 await p.waitForSelector('.phone-head')
+await btn('切换设备').tap()
+await btn('调整主机上限').tap()
+assert.equal(await count.inputValue(),'3')
+await btn('增加一台').tap()
+await btn('保存设置').tap()
+await p.getByText('主机资源设置已保存，当前上限 4 台').waitFor()
+assert.deepEqual(limits,{max_running:4,cpus:3,memory_mib:2400,min_available_mib:1100})
+await p.reload()
+await btn('切换设备').tap()
+await btn('调整主机上限').tap()
+assert.equal(await count.inputValue(),'4')
+role='user'
+await p.reload()
+await btn('切换设备').tap()
+assert.equal(await btn('调整主机上限').count(),0)
+assert.equal(await btn('系统管理').count(),0)
 assert.deepEqual(errors,[])
 assert(events.some(x=>x[0].includes('/gmail/open')))
 assert(events.some(x=>x[1]?.includes('你好')))

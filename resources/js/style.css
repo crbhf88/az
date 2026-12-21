@@ -446,3 +446,13 @@ td .reason{display:block;color:#af4242;white-space:normal;line-height:1.5;min-wi
   .admin .segments button{min-height:42px}
   .admin .proxy-tabs .search{order:0;flex:1;min-width:0}
 }
+
+.admin .resource-page{overflow:clip}
+.admin .host-summary{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;padding:8px 18px;color:#4c5464;font-size:13px;border-bottom:1px solid var(--line)}
+.admin .host-summary strong{margin-left:4px;color:#1d1d22}
+.host .textlink,.host-summary .textlink{min-height:32px}
+@media(max-width:740px){
+  .admin .host-summary{padding:2px 10px;font-size:12px}
+  .admin .host-summary .textlink{min-height:44px}
+  .phone-desk .stage .placeholder{max-height:100%;overflow:auto;padding:10px;gap:10px}
+}

@@ -3,9 +3,9 @@ import { ref, computed, onMounted } from 'vue'
 import HostSettings from './HostSettings.vue'
 import { Plus, Server, Users, Folder, Trash2, Pencil, RefreshCw, Search, X, ClipboardList, KeyRound } from 'lucide-vue-next'
 import { api, session } from './api.js'
-defineProps({host:Object})
+const props=defineProps({host:Object,initialTab:{type:String,default:'users'}})
 const emit=defineEmits(['notify','updated'])
-const users=ref([]), dirs=ref([]), logs=ref([]), tab=ref('users'), query=ref(''), editor=ref(''), f=ref({}), busy=ref(false), error=ref('')
+const users=ref([]), dirs=ref([]), logs=ref([]), tab=ref(props.initialTab), query=ref(''), editor=ref(''), f=ref({}), busy=ref(false), error=ref('')
 const titles={user:'创建账号',edit:'修改账号',password:'重置密码',dir:'新建一级目录',rename:'重命名目录',members:'分配用户',remove:'删除目录'}
 const tabs=[['users','用户管理',Users],['dirs','目录管理',Folder],['resources','主机资源',Server],['logs','操作日志',ClipboardList]]
 const rows=computed(()=>({users:users.value,dirs:dirs.value,logs:logs.value})[tab.value].filter(x=>
@@ -52,7 +52,7 @@ onMounted(load)
       <div><h1>系统管理</h1><p>管理账号、一级目录、主机资源和访问权限</p></div>
       <button v-if="tab==='users'||tab==='dirs'" class="primary" @click="open(tab==='users'?'user':'dir')"><Plus/>{{tab==='users'?'创建账号':'新建一级目录'}}</button>
     </div>
-    <section class="proxy-table">
+    <section class="proxy-table" :class="{'resource-page':tab==='resources'}">
       <div class="proxy-tabs">
         <div class="segments">
           <button v-for="[id,name,icon] in tabs" :key="id" :class="{chosen:tab===id}" @click="tab=id;query=''"><component :is="icon"/>{{name}}</button>
@@ -60,14 +60,18 @@ onMounted(load)
         <div v-if="tab!=='resources'" class="field search"><Search/><input type="search" v-model.trim="query" placeholder="搜索当前列表"></div>
         <button v-if="tab!=='resources'" class="icon" @click="load" title="刷新"><RefreshCw/></button>
       </div>
+      <div class="host-summary" v-if="tab==='users' && host">
+        <span>主机运行中 <strong>{{host.active}} / {{host.limit}} 台</strong></span>
+        <button class="textlink" @click="tab='resources';query=''"><Server/>调整主机上限</button>
+      </div>
       <HostSettings v-if="tab==='resources'" :host="host" @notify="emit('notify',$event)" @updated="load();emit('updated')"/>
       <div v-else class="table-scroll">
-        <table v-if="tab==='users'"><thead><tr><th>账号</th><th>角色</th><th>授权目录</th><th>设备数</th><th>运行上限</th><th>状态</th><th>操作</th></tr></thead>
+        <table v-if="tab==='users'"><thead><tr><th>账号</th><th>角色</th><th>授权目录</th><th>设备数</th><th>个人运行上限</th><th>状态</th><th>操作</th></tr></thead>
           <tbody><tr v-for="u in rows" :key="u.id">
             <td><strong>{{u.name}}</strong> {{u.id===session.id?'（我）':''}}</td>
             <td>{{u.role==='admin'?'管理员':'普通用户'}}</td>
             <td>{{u.role==='admin'?'全部目录':dirs.filter(d=>d.members.includes(u.id)).map(d=>d.name).join('、')||'未分配'}}</td>
-            <td>{{u.devices_count}}</td><td>{{u.role==='admin'?'主机上限':u.max_running+' 台'}}</td>
+            <td>{{u.devices_count}}</td><td>{{u.role==='admin'?'随主机上限':u.max_running+' 台'}}</td>
             <td><span :class="['status',u.enabled?'running':'stopped']">{{u.enabled?'正常':'已停用'}}</span></td>
             <td><div class="actions"><button class="textlink" @click="open('edit',u)"><Pencil/>编辑</button>
             <button class="textlink" v-if="u.id!==session.id" @click="open('password',u)"><KeyRound/>重置密码</button></div></td>
@@ -100,7 +104,8 @@ onMounted(load)
         <label v-if="['user','password'].includes(editor)">新密码<input type="password" autocomplete="new-password" required minlength="12" maxlength="72" v-model="f.password" placeholder="至少 12 位"></label>
         <template v-if="['user','edit'].includes(editor)">
           <label>角色<select v-model="f.role" :disabled="f.id===session.id"><option value="user">普通用户</option><option value="admin">管理员</option></select></label>
-          <label v-if="f.role==='user'">同时运行上限<input v-model.number="f.max_running" type="number" min="1" max="100" required></label>
+          <label v-if="f.role==='user'">个人运行上限（台）<input v-model.number="f.max_running" type="number" min="1" max="100" required></label>
+          <p v-if="host">当前主机最多同时运行 {{host.limit}} 台，所有账号共用。可在「主机资源」中调整。</p>
           <label class="tick"><input type="checkbox" v-model="f.enabled" :disabled="f.id===session.id">允许登录</label>
           <p v-if="editor==='user' && f.role==='user'">创建后，请在「目录管理」中为账号分配目录。</p>
         </template>
