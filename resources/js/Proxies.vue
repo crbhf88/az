@@ -1,6 +1,6 @@
 <script setup>
 import { computed,ref,onMounted,onUnmounted } from 'vue'
-import { Plus, X, RefreshCw, Upload, Globe2, Layers3, ShieldCheck, Pencil, Trash2, Activity, Search, LoaderCircle, ArrowLeft } from 'lucide-vue-next'
+import { ClipboardPaste, Plus, X, RefreshCw, Upload, Globe2, Layers3, ShieldCheck, Pencil, Trash2, Activity, Search, LoaderCircle, ArrowLeft } from 'lucide-vue-next'
 import { api } from './api'
 
 const props=defineProps({catalog:Object,devices:Array})
@@ -8,6 +8,34 @@ const emit=defineEmits(['load','notify','devices','openDevice'])
 const tab=ref('lines'), search=ref(''), editor=ref(''), draft=ref({}), busy=ref(false), error=ref('')
 const groups={lines:'代理线路',pools:'代理池',logs:'运行日志'}
 const labels={static:'固定代理',gateway:'动态网关',api:'API 提取'}
+const formats={
+  auto:'自动识别 · 可混合粘贴',
+  colon:'hostname:port:username:password',
+  url:'socks5://username:password@host:port',
+  auth_first:'username:password@hostname:port',
+  host_first:'hostname:port@username:password'
+}
+const samples={
+  colon:'p.test:1080:user:pass',
+  url:'socks5://u:p@p.test:1080',
+  auth_first:'user:pass@p.test:1080',
+  host_first:'p.test:1080@user:pass'
+}
+const inputLines=ref()
+const lineCount=computed(()=>draft.value.lines?.split(/\r\n?|\n/).filter(line=>line.trim()).length||0)
+async function pasteLines(){
+  const target=draft.value
+  error.value=''
+  try {
+    const text=await navigator.clipboard.readText()
+    if(!text.trim()) throw Error()
+    if(target===draft.value) target.lines=[target.lines.trimEnd(),text.trim()].filter(Boolean).join('\n')
+  } catch {
+    if(target!==draft.value) return
+    inputLines.value?.focus()
+    error.value='无法读取剪贴板，请在输入框中长按粘贴或按 Ctrl / ⌘ + V'
+  }
+}
 const names={pending:'未检测',ready:'可用',failed:'检测失败'}
 const filtered=computed(()=>props.catalog.proxies.filter(p =>
   [p.name,p.protocol,p.host,p.exit_ip].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())))
@@ -27,7 +55,7 @@ onUnmounted(()=>clearInterval(timer))
 function open(type,item={}) {
   error.value=''
   editor.value=type
-  draft.value={name:'',kind:'static',protocol:'http',udp:false,interval_minutes:0,
+  draft.value={name:'',kind:'static',format:'auto',lines:'',protocol:'http',udp:false,interval_minutes:0,
     ...item, members:[...(item.members||[])],provider:{method:'GET',ttl:300,url:'',mapping:'',headers:'',body:''}}
 }
 function close() {
@@ -68,7 +96,9 @@ function submit() {
       return '已删除'
     }
     if(editor.value==='import') {
-      const result=await api('proxies/import','POST',{protocol:f.protocol,lines:f.lines})
+      const result=await api('proxies/import','POST',{protocol:f.protocol,format:f.format,lines:f.lines})
+      tab.value='lines'
+      search.value=''
       return '成功导入 '+result.count+' 条代理'
     }
     const data=isPool?{name:f.name,members:f.members,interval_minutes:f.interval_minutes}:{
@@ -91,9 +121,11 @@ function submit() {
     </div>
     <section class="proxy-table">
       <div class="proxy-tabs">
-        <button v-for="(label,key) in groups" :key="key" :class="{chosen:tab===key}" @click="tab=key">{{label}}
-          <small v-if="key!=='logs'">{{key==='lines'?catalog.proxies.length:catalog.pools.length}}</small>
-        </button>
+        <div class="segments">
+          <button v-for="(label,key) in groups" :key="key" :class="{chosen:tab===key}" @click="tab=key">{{label}}
+            <small v-if="key!=='logs'">{{key==='lines'?catalog.proxies.length:catalog.pools.length}}</small>
+          </button>
+        </div>
         <div v-if="tab==='lines'" class="field search"><Search/><input v-model="search" placeholder="名称、协议或 IP" type="search"></div>
         <button class="icon" title="刷新" @click="emit('load')"><RefreshCw :class="{spin:busy}"/></button>
       </div>
@@ -143,9 +175,9 @@ function submit() {
     <div class="proxy-note"><ShieldCheck/><p>绑定后，无法代理的流量会被阻断。请在可信网络使用，代理凭据提交后不再回显。</p>
       <button class="textlink" @click="emit('devices')"><ArrowLeft/>返回设备</button></div>
     <div v-if="editor" class="backdrop" @click.self="close">
-      <form class="dialog proxy-editor" @submit.prevent="submit" role="dialog" aria-modal="true" autocomplete="off">
+      <form class="dialog proxy-editor" :class="{importing:editor==='import'}" @keydown.esc="close" @submit.prevent="submit" role="dialog" aria-modal="true" autocomplete="off">
         <div class="row"><h2>{{editor.startsWith('delete')?'确认删除':editor==='import'?'批量导入':(draft.id?'编辑':'添加')+(editor==='pool'?'代理池':'代理')}}</h2>
-          <button class="icon" type="button" @click="close"><X/></button></div>
+          <button class="icon" type="button" aria-label="关闭" @click="close"><X/></button></div>
         <template v-if="editor==='line'">
           <label>线路名称<input required maxlength="64" v-model.trim="draft.name" placeholder="例如 东京 01"></label>
           <div class="two">
@@ -179,8 +211,22 @@ function submit() {
           <label v-if="draft.protocol==='socks5'" class="check"><input type="checkbox" v-model="draft.udp">允许 SOCKS5 UDP 转发（需服务商支持）</label>
         </template>
         <template v-else-if="editor==='import'">
-          <label>默认协议<select v-model="draft.protocol"><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></label>
-          <label>每行一条，最多 200 条<textarea required rows="7" v-model="draft.lines" placeholder="host:port&#10;host:port:user:password&#10;socks5://user:password@host:port"></textarea></label>
+          <div class="import-config">
+            <label>导入格式<select v-model="draft.format" @change="error=''"><option v-for="(name,key) in formats" :key="key" :value="key">{{name}}</option></select></label>
+            <label>默认协议<select v-model="draft.protocol"><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></label>
+          </div>
+          <small>优先使用地址中的协议，未注明时使用默认协议。</small>
+          <div class="row paste-row">
+            <label for="proxy-lines">代理列表</label>
+            <button type="button" class="textlink" @click="pasteLines" :disabled="busy"><ClipboardPaste/>从剪贴板粘贴</button>
+          </div>
+          <textarea id="proxy-lines" ref="inputLines" required rows="7" v-model="draft.lines" :spellcheck="false"
+            autocorrect="off" autocapitalize="none" autocomplete="off"
+            :placeholder="samples[draft.format] || Object.values(samples).join('\n')" @input="error=''"></textarea>
+          <div class="row import-info">
+            <small>每行一条，空行自动忽略</small>
+            <small :class="{error:lineCount>200}" aria-live="polite">{{lineCount}} / 200 条</small>
+          </div>
         </template>
         <template v-else-if="editor==='pool'">
           <label>代理池名称<input required maxlength="64" v-model.trim="draft.name"></label>
@@ -196,7 +242,7 @@ function submit() {
         <p v-else>确认删除「{{draft.name}}」？已关联设备或代理池的线路需先解除关联。</p>
         <p class="error" v-if="error">{{error}}</p>
         <div class="footer"><button type="button" class="outline" :disabled="busy" @click="close">取消</button>
-          <button :class="['primary',{destructive:editor.startsWith('delete')}]" :disabled="busy || (editor==='pool' && !draft.members.length)">
+          <button :class="['primary',{destructive:editor.startsWith('delete')}]" :disabled="busy || (editor==='pool' && !draft.members.length) || (editor==='import' && (!lineCount || lineCount>200))">
             <LoaderCircle v-if="busy" class="spin"/>{{editor.startsWith('delete')?'确认删除':editor==='import'?'导入':'保存'}}</button></div>
       </form>
     </div>

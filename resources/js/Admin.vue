@@ -52,7 +52,9 @@ onMounted(load)
     </div>
     <section class="proxy-table">
       <div class="proxy-tabs">
-        <button v-for="[id,name,icon] in tabs" :key="id" :class="{chosen:tab===id}" @click="tab=id;query=''"><component :is="icon"/>{{name}}</button>
+        <div class="segments">
+          <button v-for="[id,name,icon] in tabs" :key="id" :class="{chosen:tab===id}" @click="tab=id;query=''"><component :is="icon"/>{{name}}</button>
+        </div>
         <div class="field search"><Search/><input type="search" v-model.trim="query" placeholder="搜索当前列表"></div>
         <button class="icon" @click="load" title="刷新"><RefreshCw/></button>
       </div>

@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { Mail, Menu, Ellipsis, Video, VideoOff, SwitchCamera, LayoutGrid, ArrowRight, Smartphone, Plus, Search, ChevronDown, Power, RotateCw, Pencil, Trash2, X, Check, Eye, EyeOff,
+import { Settings2, ChevronsUpDown, Mail, Menu, Ellipsis, Video, VideoOff, SwitchCamera, LayoutGrid, ArrowRight, Smartphone, Plus, Search, ChevronDown, Power, RotateCw, Pencil, Trash2, X, Check, Eye, EyeOff,
   Camera, Maximize, Minimize, Volume1, Volume2, Keyboard, Store, LoaderCircle, LogOut, KeyRound, ArrowLeft,
   Circle, Square, RefreshCw, LockKeyhole, UserRound, MonitorSmartphone, Sun, CheckCircle2, AlertCircle, Server } from 'lucide-vue-next'
 import Wall from './Wall.vue'
@@ -27,9 +27,15 @@ onUnmounted(()=>{
   window.visualViewport?.removeEventListener('resize',resize)
   window.visualViewport?.removeEventListener('scroll',resize)
 })
-function closePanels(){drawer.value=more.value=false}
+function closePanels(){drawer.value=more.value=menu.value=false}
 const secureUrl = 'https://' + window.location.hostname + '/'
 const catalog=ref({proxies:[],pools:[],logs:[]}), managing=ref('')
+const navigation=computed(()=>[
+  {id:'',name:'设备管理',icon:MonitorSmartphone},
+  {id:'wall',name:'多屏控制',icon:LayoutGrid},
+  {id:'proxy',name:'代理管理',icon:Globe2},
+  ...(session.role==='admin'?[{id:'admin',name:'系统管理',icon:Settings2}]:[])
+])
 const dirs=ref([]), folder=ref(''), maxRunning=ref(null)
 const editableDirs=ref([])
 function view(page){
@@ -54,10 +60,7 @@ function showDevices(name) {
   view('')
 }
 function showProxies() {
-  closePanels()
-  modal.value=''
-  expanded.value=false
-  managing.value='proxy'
+  view('proxy')
 }
 const login = ref(''), password = ref(''), reveal = ref(false)
 const busy = ref(false), error = ref(''), offline = ref(''), toast = ref('')
@@ -307,16 +310,27 @@ async function submit(type = modal.value) {
     </section>
   </main>
   <div v-else class="desk" :class="{handset:phone,'phone-desk':phone&&!managing}" :style="phone&&!managing?viewport:null" @click="menu=false">
-    <header v-if="!phone||managing">
-      <div class="brand"><img src="/logo.svg" alt="">{{session.site}}</div>
-      <span class="divider"></span><nav class="desk-tabs">
-        <button :class="{current:!managing}" @click="showDevices()">设备管理</button>
-        <button :class="{current:managing==='wall'}" @click="view('wall')">多屏控制</button>
-        <button v-if="session.role==='admin'" :class="{current:managing==='admin'}" @click="view('admin')">系统管理</button>
-        <button :class="{current:managing==='proxy'}"  @click="showProxies">代理管理</button>
+    <div v-if="phone && managing" class="mobile-nav">
+      <button aria-label="打开导航" :aria-expanded="drawer" @click="drawer=true"><Menu/></button>
+      <div class="brand"><img src="/logo.svg" alt=""/>{{session.site}}</div>
+    </div>
+    <div v-if="phone && managing && drawer" class="nav-shade" @click="closePanels"></div>
+    <header v-if="!phone || (managing && drawer)" class="sidebar">
+      <div class="brand"><img src="/logo.svg" alt=""/><span>{{session.site}}</span>
+        <button v-if="phone" class="icon" aria-label="关闭导航" @click="closePanels"><X/></button>
+      </div>
+      <nav aria-label="主导航">
+        <button v-for="item in navigation" :key="item.id" :aria-label="item.name" :title="item.name"
+          :aria-current="managing===item.id?'page':null" @click="item.id?view(item.id):showDevices()">
+          <component :is="item.icon"/><span>{{item.name}}</span>
+        </button>
       </nav>
       <div class="account">
-        <button @click.stop="menu=!menu" :disabled="busy"><b>{{session.name[0].toUpperCase()}}</b><span class="account-name">{{session.name}}</span><ChevronDown :size="15"/></button>
+        <button @click.stop="menu=!menu" :disabled="busy" :aria-expanded="menu" aria-label="账户菜单">
+          <b>{{session.name[0].toUpperCase()}}</b>
+          <span class="account-name">{{session.name}}<small>{{session.role==='admin'?'管理员':'普通用户'}}</small></span>
+          <ChevronsUpDown :size="15"/>
+        </button>
         <div v-if="menu" class="dropdown">
           <button @click="open('password')"><KeyRound/>修改密码</button>
           <button @click="signOut"><LogOut/>退出登录</button>
@@ -358,9 +372,8 @@ async function submit(type = modal.value) {
           <small>可用内存 {{(host.memory/1024).toFixed(1)}} GB <span v-if="maxRunning">个人上限 {{maxRunning}} 台</span></small>
         </div>
         <div v-if="phone" class="drawer-links">
-          <button @click="view('wall')">多屏控制</button><button @click="showProxies">代理管理</button>
-          <button v-if="session.role==='admin'" @click="view('admin')">系统管理</button>
-          <button @click="open('password')">修改密码</button><button @click="signOut">退出登录</button>
+          <button v-for="item in navigation.slice(1)" :key="item.id" @click="view(item.id)"><component :is="item.icon"/>{{item.name}}</button>
+          <button @click="open('password')"><KeyRound/>修改密码</button><button @click="signOut"><LogOut/>退出登录</button>
         </div>
       </aside>
       <section v-if="active" :class="['panel',{expanded}]">

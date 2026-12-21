@@ -76,14 +76,20 @@ final class ProxyController {
     }
 
     public function batch(Request $r) {
-        $data=$r->validate(['lines'=>'required|string|max:65536','protocol'=>'required|in:http,socks5']);
-        $lines=preg_split('/\R/',trim($data['lines']),-1,PREG_SPLIT_NO_EMPTY);
+        $data=$r->validate(['lines'=>'required|string|max:65536','protocol'=>'required|in:http,socks5',
+            'format'=>['sometimes',Rule::in(ProxySource::FORMATS)]]);
+        $input=preg_replace('/^\xEF\xBB\xBF/','',$data['lines']);
+        $lines=array_filter(array_map('trim',preg_split('/\R/u',$input)),'strlen');
         abort_if(!$lines || count($lines)>200,422,'一次可导入 1 到 200 条');
         $batch=bin2hex(random_bytes(3));
         return DB::transaction(function () use($lines,$batch,$data) {
             foreach ($lines as $i=>$line) {
-                try { $cfg=ProxySource::parse(trim($line),$data['protocol']); }
-                catch (\Throwable) { abort(422,'第 '.($i+1).' 行格式有误，未导入'); }
+                try { $cfg=ProxySource::parse($line,$data['protocol'],$data['format']??'auto'); }
+                catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                    abort(422,'第 '.($i+1).' 行：'.$e->getMessage().'，未导入');
+                } catch (\Illuminate\Validation\ValidationException) {
+                    abort(422,'第 '.($i+1).' 行的地址、端口、协议或账号密码无效，未导入');
+                }
                 $this->insert('导入-'.$batch.'-'.($i+1),'static',$cfg);
             }
             return ['count'=>count($lines)];

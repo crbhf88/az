@@ -32,6 +32,43 @@ foreach ([$proxy,$static] as $line) DB::table('proxy_pool_members')->insert(['po
 verify(!str_contains(DB::table('proxy_providers')->value('config'),'secret'),'provider encryption');
 verify(Source::parse('http://someone:p%40ss@proxy.example:3456','socks5')['password']==='p@ss','encoded credentials');
 verify(Source::extract('proxy.example:1234:user:pass',$provider,$defaults)[0]['port']===1234,'plain text response');
+$examples=[
+    'colon'=>'proxy.example:1080:demo:secret',
+    'url'=>'socks5://demo:secret@proxy.example:1080',
+    'auth_first'=>'demo:secret@proxy.example:1080',
+    'host_first'=>'proxy.example:1080@demo:secret',
+];
+foreach ($examples as $format=>$line) {
+    $ep=Source::parse($line,'http');
+    verify($ep===Source::parse($line,'http',$format) && $ep['host']==='proxy.example' && $ep['port']===1080 &&
+        $ep['username']==='demo' && $ep['password']==='secret' && $ep['protocol']===($format==='url'?'socks5':'http'),
+        'auto and explicit '.$format);
+}
+foreach (['demo:p@ss:word@proxy.example:1080','proxy.example:1080@demo:p@ss:word','proxy.example:1080:demo:p@ss:word'] as $line)
+    verify(Source::parse($line,'http')['password']==='p@ss:word','password with separators');
+verify(Source::parse('proxy.example:1080@name:1234','socks5')['host']==='proxy.example','numeric password after host');
+verify(Source::parse('name:1234@proxy.example:1080','socks5')['host']==='proxy.example','numeric password before host');
+verify(Source::parse('a.example:1234@b.example:1080','socks5','auth_first')['host']==='b.example','manual disambiguation');
+
+request()->setUserResolver(fn()=>User::find($uid));
+$batch=fn($lines)=>(new App\ProxyController)->batch(Illuminate\Http\Request::create('/api/proxies/import','POST',
+    ['lines'=>$lines,'protocol'=>'http','format'=>'auto']));
+$result=$batch("\xEF\xBB\xBF".implode("\r\n\r\n",$examples)."\nproxy.example:1080");
+$imported=DB::table('proxies')->where('name','like','导入-%')->get();
+verify($result['count']===5 && $imported->count()===5 && $imported->where('protocol','socks5')->count()===1 &&
+    !str_contains($imported->toJson(),'secret'),'encrypted mixed import with blank lines');
+foreach (["proxy.example:1080\n\ninvalid:line:secret"=>'第 3 行',
+          "proxy.example:1080\n127.0.0.1:1080"=>'第 2 行',
+          'a.example:1234@b.example:1080'=>'指定导入格式',
+          str_repeat("proxy.example:1080\n",201)=>'200'] as $input=>$reason) {
+    try {
+        $batch($input);
+        throw new RuntimeException('invalid batch accepted');
+    } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+        verify($e->getStatusCode()===422 && str_contains($e->getMessage(),$reason) && !str_contains($e->getMessage(),'secret') &&
+            DB::table('proxies')->where('name','like','导入-%')->count()===5,'batch rollback and safe error '.$reason);
+    }
+}
 $auto=['mapping'=>[],'ttl'=>600];
 foreach ([
     '{"data":[{"ip":"proxy.example","port":"1234"}]}',

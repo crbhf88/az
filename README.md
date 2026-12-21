@@ -162,7 +162,7 @@ DESK_URL=https://desk.example.com DESK_USER=test python3 tests/lifecycle.py
 
 ## 代理管理
 
-从顶部「代理管理」添加线路，选择「测试」查看最近一次检测的出口和延迟。回到「我的设备」点击画面上方的「绑定代理」，也可在添加、编辑设备时选择出口。首次绑定和明确解绑会重建正在运行的容器并保留数据卷。已隔离设备在不同代理之间切换时不重启 Android，但原有 TCP 连接会中断。解绑会恢复直连。既有设备默认直连。
+从左侧「代理管理」添加线路，选择「测试」查看最近一次检测的出口和延迟。回到「我的设备」点击画面上方的「绑定代理」，也可在添加、编辑设备时选择出口。首次绑定和明确解绑会重建正在运行的容器并保留数据卷。已隔离设备在不同代理之间切换时不重启 Android，但原有 TCP 连接会中断。解绑会恢复直连。既有设备默认直连。
 
 | 接入类型 | 配置方法 |
 | --- | --- |
@@ -171,7 +171,16 @@ DESK_URL=https://desk.example.com DESK_USER=test python3 tests/lifecycle.py
 | API 提取 | 输入 HTTP(S) URL，GET 查询参数直接写到 URL，POST 正文按服务商要求填写，请求头为 JSON 对象。优先用 HTTPS。 |
 | 代理池 | 按使用顺序勾选已有线路。间隔填 0 表示保持当前线路，正整数表示轮换分钟数 |
 
-批量导入每行一条，最多 200 条。支持 host:port、host:port:user:pass、http://user:pass@host:port 和 socks5://user:pass@host:port。URL 中的特殊字符请进行百分号编码。
+在「代理管理 → 批量导入」中选择默认协议，直接粘贴多行或点击「从剪贴板粘贴」。每行一条，忽略空行，每批最多 200 条。默认自动识别，支持混合以下格式。
+
+```text
+hostname:port:username:password
+socks5://username:password@host:port
+username:password@hostname:port
+hostname:port@username:password
+```
+
+也支持 `host:port` 和 `http://username:password@host:port`。带协议的地址优先使用自身协议，URL 中的特殊字符应进行百分号编码。遇到账号和地址难以区分的情况，单独选择对应格式导入。任一行出错都会提示行号并撤销整批写入。浏览器不允许读取剪贴板时，可在文本框里直接粘贴。
 
 API 提取自动取文本首行，或读取 JSON 对象、数组、data/list 等常见结构中的第一条代理，支持 host 或 ip 搭配 port，以及字符串形式的 host:port。示例响应为 `{"data":[{"ip":"proxy.example.com","port":1080,"ttl":300}]}`，对应字段映射为 `{"host":"data.0.ip","port":"data.0.port","ttl":"data.0.ttl"}`。可映射 username、password 和 expires（Unix 秒级时间戳）。无有效期时用默认 TTL。请求 URL、请求头值、正文可以用 {session} 和 {device}。提取测试会消耗一次服务商请求，测试出口和设备实际使用的出口可能不同。
 
@@ -207,7 +216,7 @@ php -d disable_functions= tests/network.php
 | GET /api/proxies | 当前账号的线路、代理池和最近 100 条事件 |
 | POST /api/proxies | 创建线路，kind 选 static、gateway 或 api |
 | PATCH 或 DELETE /api/proxies/{id} | 编辑或删除线路 |
-| POST /api/proxies/import | 批量导入，参数为 lines 和默认 protocol |
+| POST /api/proxies/import | 批量导入，参数为 lines、默认 protocol 和可选的 format（auto、colon、url、auth_first、host_first） |
 | POST /api/proxies/{id}/test | 检测代理，API 类型会实际提取 |
 | POST /api/proxy-providers/{id}/fetch | 重新提取并验证，不回传认证信息 |
 | POST /api/proxy-pools | 创建代理池，提交 name、members、interval_minutes |

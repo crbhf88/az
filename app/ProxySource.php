@@ -31,18 +31,44 @@ final class ProxySource {
         return $data;
     }
 
-    public static function parse(string $line, string $protocol): array {
+    public const FORMATS=['auto','colon','url','auth_first','host_first'];
+
+    public static function parse(string $line, string $protocol, string $format='auto'): array {
         $line=trim($line);
-        if (str_contains($line,'://')) {
+        $auto=$format==='auto';
+        if ($format==='url' || preg_match('~^[a-z][a-z0-9+.-]*://~i',$line)) {
+            abort_unless($auto || $format==='url',422,'带协议的地址请选择自动识别或 URL 格式');
             $url=parse_url($line);
             abort_if(!$url || isset($url['query']) || isset($url['fragment']) || !in_array($url['path']??'',['','/']),422,'代理 URL 格式错误');
             return self::endpoint(['host'=>$url['host']??'', 'port'=>$url['port']??0,'protocol'=>strtolower($url['scheme']??''),
                 'username'=>rawurldecode($url['user']??''),'password'=>rawurldecode($url['pass']??'')]);
         }
-        $fields=explode(':',$line,4);
-        abort_unless(in_array(count($fields),[2,4]),422,'每行填写 host:port 或 host:port:user:password');
-        return self::endpoint(['host'=>$fields[0],'port'=>$fields[1],'protocol'=>$protocol,
-            'username'=>$fields[2]??'', 'password'=>$fields[3]??'']);
+        // Match from the address end so passwords can contain ":" and "@".
+        $address='([A-Za-z0-9.-]+):([0-9]{1,5})';
+        $auth='([^:]+):(.+)';
+        $colon=preg_match("~^$address(?::([^:]*):(.*))?$~D",$line,$fields);
+        $first=preg_match("~^$auth@$address$~D",$line,$credentials);
+        $last=preg_match("~^$address@$auth$~D",$line,$server);
+        if ($auto) {
+            // A numeric password can look like a port. Prefer a qualified hostname.
+            if ($first && ($last || $colon)) {
+                $left=str_contains(($last?$server:$fields)[1],'.');
+                $right=str_contains($credentials[3],'.');
+                abort_if($left===$right,422,'地址与账号有歧义，请指定导入格式');
+                $first=$right;
+            }
+            $format=$first?'auth_first':($last?'host_first':'colon');
+        }
+        if ($format==='auth_first' && $first) {
+            [, $username,$password,$host,$port]=$credentials;
+        } elseif ($format==='host_first' && $last) {
+            [, $host,$port,$username,$password]=$server;
+        } elseif ($format==='colon' && $colon) {
+            [, $host,$port]=$fields;
+            $username=$fields[3]??'';
+            $password=$fields[4]??'';
+        } else abort(422,'代理格式有误，请核对地址、端口和账号密码');
+        return self::endpoint(compact('host','port','protocol','username','password'));
     }
 
     public static function provider(array $data): array {
