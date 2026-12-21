@@ -1,0 +1,22 @@
+[Unit]
+Description=DroidDesk Android controller
+After=docker.service systemd-modules-load.service
+Requires=docker.service
+
+[Service]
+DynamicUser=yes
+Group=www
+SupplementaryGroups=docker
+RuntimeDirectory=droiddesk
+RuntimeDirectoryMode=0750
+Environment=MAX_RUNNING=2
+ExecStart=/usr/bin/python3 -I -B /opt/droiddesk/desk.py
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0007
+
+[Install]
+WantedBy=multi-user.target

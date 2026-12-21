@@ -1,0 +1,6 @@
+service desk-camera /system/bin/desk-camera
+    class hal
+    user cameraserver
+    group camera graphics
+    socket deskcam stream 0600 root root
+    interface aidl android.hardware.camera.provider.ICameraProvider/internal/0

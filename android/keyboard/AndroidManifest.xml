@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.droiddesk.keyboard" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="33"/>
+    <application android:label="DroidDesk 输入" android:allowBackup="false" android:usesCleartextTraffic="false">
+        <service android:name=".DeskInput" android:label="DroidDesk 输入"
+            android:exported="true" android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter><action android:name="android.view.InputMethod"/></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/input"/>
+        </service>
+    </application>
+</manifest>

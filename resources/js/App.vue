@@ -1,0 +1,404 @@
+<script setup>
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ArrowRight, Smartphone, Plus, Search, ChevronDown, Power, RotateCw, Pencil, Trash2, X, Check, Eye, EyeOff,
+  Camera, Maximize, Minimize, Volume1, Volume2, Keyboard, Store, LoaderCircle, LogOut, KeyRound, ArrowLeft,
+  Circle, Square, RefreshCw, LockKeyhole, UserRound, MonitorSmartphone, Sun, CheckCircle2, AlertCircle, Server } from 'lucide-vue-next'
+import Wall from './Wall.vue'
+import Admin from './Admin.vue'
+import Proxies from './Proxies.vue'
+import { Globe2, ShieldCheck, ArrowRightLeft } from 'lucide-vue-next'
+import WebCamera from './WebCamera.vue'
+import Screen from './Screen.vue'
+import { api, init, session } from './api.js'
+
+const secureUrl = 'https://' + window.location.hostname + '/'
+const catalog=ref({proxies:[],pools:[],logs:[]}), managing=ref('')
+const dirs=ref([]), folder=ref(''), maxRunning=ref(null)
+const editableDirs=ref([])
+function view(page){
+  modal.value=''; expanded.value=false; managing.value=page
+  if(!page) refresh()
+}
+function expandDevice(id){ folder.value=''; query.value=''; selected.value=id; view('') }
+function wallDialog(id,type){ selected.value=id;open(type) }
+const networkState={ready:'出口已验证',failed:'检测失败',pending:'等待检测',stopped:'已关机',direct:'直连'}
+async function loadCatalog() {
+  const owner=session.name
+  if (!owner) return
+  try {
+    const data=await api('proxies')
+    if (owner===session.name) catalog.value=data
+  } catch(e) { notify(e.message) }
+}
+function showDevices(name) {
+  if (name) selected.value=devices.value.find(d=>d.mine && d.name===name)?.id
+  folder.value='';query.value=''
+  view('')
+}
+function showProxies() {
+  modal.value=''
+  expanded.value=false
+  managing.value='proxy'
+}
+const login = ref(''), password = ref(''), reveal = ref(false)
+const busy = ref(false), error = ref(''), offline = ref(''), toast = ref('')
+const devices = ref([]), selected = ref(''), host = ref(null), query = ref('')
+const menu = ref(false), modal = ref(''), form = ref({}), screen = ref(), expanded = ref(false)
+const active = computed(() => devices.value.find(d => d.id === selected.value))
+const list = computed(() => devices.value.filter(d => d.name.toLowerCase().includes(query.value.trim().toLowerCase())))
+const online = computed(() => active.value?.state === 'running')
+const stateMap = { running:'运行中', stopped:'已关机', booting:'启动中', error:'异常' }
+const routeName=computed(()=>{
+  const n=active.value?.network
+  if (!n?.route) return '直连'
+  const line=catalog.value.proxies.find(p=>p.id===(n.current_id||n.proxy_id))
+  const pool=catalog.value.pools.find(p=>p.id===n.pool_id)
+  return [pool?.name,line?.name,line?.protocol.toUpperCase()].filter(Boolean).join(' · ') || '独立代理'
+})
+async function networkAction(action) {
+  const d=active.value
+  if (!d || busy.value) return
+  busy.value=true
+  try {
+    const n=await api('devices/'+d.id+'/'+action,'POST')
+    notify(n.exit_ip?'检测出口 '+n.exit_ip+' · '+n.latency+' ms':n.message||networkState[n.status])
+    await refresh()
+    await loadCatalog()
+  } catch(e) { notify(e.message) } finally { busy.value=false }
+}
+const titles = {secure:'需要安全访问',camera:'启用安卓摄像头',network:'设备代理',create:'添加设备',edit:'编辑设备',delete:'删除设备',password:'修改密码',text:'发送文本',stop:'关闭设备',restart:'重启设备'}
+const tools = [
+  ['wake','唤醒屏幕',Sun],['power','电源键',Power],['volumeUp','音量加',Volume2],
+  ['volumeDown','音量减',Volume1],['text','发送文本',Keyboard],['store','打开 Google Play',Store],['save','保存截图',Camera]
+]
+let poll, notice, sequence = 0
+function notify(text) {
+  toast.value = text
+  clearTimeout(notice)
+  notice = setTimeout(() => toast.value='', 3500)
+}
+async function refresh() {
+  if (!session.name || document.hidden) return
+  const id = ++sequence
+  try {
+    const data = await api('devices')
+    if (id !== sequence || !session.name) return
+    devices.value = data.devices
+    dirs.value = data.directories
+    if(folder.value && !dirs.value.some(d=>d.id===folder.value)) folder.value=''
+    maxRunning.value=data.max_running
+    host.value = data.host
+    offline.value = ''
+    if (!active.value || (folder.value && active.value.directory_id!==folder.value)) selected.value = list.value[0]?.id || ''
+  } catch (e) { if (id === sequence) offline.value = e.message }
+}
+watch(() => session.name, name => {
+  clearInterval(poll)
+  modal.value = ''
+  expanded.value = false
+  menu.value = false
+  if (name) {
+    loadCatalog()
+    refresh()
+    poll = setInterval(() => { if (!busy.value) refresh() }, 5000)
+  } else {
+    sequence++
+    managing.value=''; folder.value=''; dirs.value=[]
+    catalog.value={proxies:[],pools:[],logs:[]}
+    devices.value = []
+    host.value = null
+    selected.value = query.value = offline.value = toast.value = ''
+  }
+})
+function escape(e) {
+  if (e.key === 'Escape' && !busy.value) {
+    if (modal.value) modal.value = ''
+    else if (menu.value) menu.value = false
+    else expanded.value = false
+  }
+}
+onMounted(async () => {
+  document.addEventListener('visibilitychange', refresh)
+  document.addEventListener('keydown',escape)
+  try { await init() } catch { session.ready=true; error.value='服务连接失败，请刷新后重试' }
+})
+onUnmounted(() => {
+  clearInterval(poll)
+  document.removeEventListener('keydown',escape)
+  document.removeEventListener('visibilitychange',refresh)
+})
+async function signIn() {
+  busy.value=true
+  error.value=''
+  try {
+    if (!session.csrf) await init()
+    session.name = (await api('login','POST',{name:login.value,password:password.value})).name
+    password.value = ''
+    reveal.value = false
+  } catch (e) { error.value=e.message } finally { busy.value=false }
+}
+async function signOut() {
+  try { await api('logout','POST'); session.name=''; error.value='' }
+  catch (e) { notify(e.message) }
+}
+async function open(type) {
+  menu.value = false
+  error.value = ''
+  const d = active.value
+  if (['create','network','edit'].includes(type)) loadCatalog()
+  editableDirs.value=dirs.value
+  if(type==='edit' && !d.mine){
+    try{
+      const {directories}=await api('admin/directories')
+      if(d.id!==active.value?.id) return
+      editableDirs.value=directories.filter(dir=>d.owner.role==='admin'||dir.members.includes(d.owner.id))
+    }catch(e){notify(e.message);return}
+  }
+  form.value = {id:d?.id,directory_id:type==='create'?(folder.value||dirs.value[0]?.id):d?.directory_id,route:type==='create'?'':(d?.network?.route||''), name:type==='edit'?d.name:'',resolution:type==='edit'?d.resolution:'720x1280'}
+  modal.value = type
+}
+// Preserve tap, text and key order even when the on-device keyboard is starting.
+const pending = []
+let sending = false
+watch([selected,online,managing,()=>session.name], () => { pending.length = 0 })
+async function input(data) {
+  if (!online.value || managing.value) return
+  const id = active.value.id
+  const last = pending.at(-1)
+  if (data.key === 'text' && last?.id === id && last.data.key === 'text' &&
+      Array.from(last.data.text + data.text).length <= 1024) {
+    last.data.text += data.text
+    return
+  }
+  pending.push({id,data})
+  if (sending) return
+  sending = true
+  try {
+    while (pending.length) {
+      const next = pending.shift()
+      if (next.id === active.value?.id && online.value)
+        await api('devices/'+next.id+'/input','POST',next.data)
+    }
+  } catch (e) {
+    pending.length = 0
+    notify(e.message)
+  } finally { sending = false }
+}
+async function submit(type = modal.value) {
+  if (busy.value || type==='secure') return
+  const f = form.value
+  const changed = active.value?.mine && ['network','edit'].includes(type) && f.route!==(active.value?.network?.route||'')
+  if (changed && !confirm(!f.route?'解除代理后设备将恢复直连，确认继续？':active.value.network.route?'切换会中断当前网络连接，确认继续？':'首次绑定将重建设备容器并保留应用数据，运行中的设备会重启。确认继续？')) return
+  busy.value = true
+  error.value = ''
+  const target = 'devices/'+(type==='start'?selected.value:f.id)
+  try {
+    if (type==='password') {
+      await api('password','POST',{current:f.current,password:f.password})
+    } else if (type==='text') {
+      await api(target+'/input','POST',{key:'text',text:f.text})
+    } else if (type==='camera') {
+      await api(target+'/enable-camera','POST')
+    } else if (type==='network') {
+      if (changed) await api(target+'/proxy','PUT',{route:f.route})
+    } else if (type==='create' || type==='edit') {
+      const res = await api(type==='create'?'devices':target,type==='create'?'POST':'PATCH',
+        { name:f.name.trim(),resolution:f.resolution,route:f.route,directory_id:f.directory_id })
+      if (changed) await api(target+'/proxy','PUT',{route:f.route})
+      query.value=''
+      if(folder.value) folder.value=f.directory_id
+      if (type==='create') selected.value=res.id
+    } else if (type==='delete') {
+      await api(target,'DELETE')
+    } else await api(target+'/'+type,'POST')
+    modal.value=''
+    form.value={}
+    notify(({camera:'设备正在重启，启动后请再次点击共享摄像头',network:'网络配置已保存',create:'设备已创建，正在启动',edit:'设备信息已保存',delete:'设备已删除',password:'密码已修改',text:'文本已发送',start:'正在启动',stop:'设备已关机',restart:'正在重启'})[type])
+  } catch (e) {
+    if (e.message.startsWith('设备已保存')) { modal.value='';query.value='' }
+    if (modal.value) error.value=e.message
+    else notify(e.message)
+  } finally {
+    await refresh()
+    busy.value=false
+  }
+}
+</script>
+
+<template>
+  <div v-if="!session.ready" class="loading"><LoaderCircle class="spin"/></div>
+  <main v-else-if="!session.name" class="login">
+    <section class="hero">
+      <div class="brand"><img src="/logo.svg" alt="">{{session.site}}</div>
+      <div class="art">
+        <div class="orbit"/><div class="orbit inner"/>
+        <div class="phone base"></div><div class="phone mid"></div>
+        <div class="phone glass">
+          <svg width="121" viewBox="0 0 120 76" fill="#68f1c5">
+            <path d="M6 70a54 54 0 0 1 108 0Z"/>
+            <path d="M17 5l17 25M103 5 86 30" stroke="#68f1c5" stroke-width="5" stroke-linecap="round"/>
+            <g fill="#10524e"><circle cx="34" cy="49" r="5"/><circle cx="86" cy="49" r="5"/></g>
+          </svg>
+        </div>
+      </div>
+      <div class="caption"><small>ANDROID &nbsp; / &nbsp; WORKSPACE</small><h1>安卓设备工作台</h1></div>
+    </section>
+    <section class="signin">
+      <form @submit.prevent="signIn">
+        <div class="brand"><img src="/logo.svg" alt="">{{session.site}}</div>
+        <h1>登录控制台</h1>
+        <p>使用管理账号访问你的安卓设备</p>
+        <label>账号<div class="field"><UserRound/><input required v-model.trim="login" autocomplete="username" placeholder="请输入账号" maxlength="64"></div></label>
+        <label>密码<div class="field"><LockKeyhole/><input required v-model="password" :type="reveal?'text':'password'" autocomplete="current-password" placeholder="请输入密码">
+          <button type="button" :aria-label="reveal?'隐藏密码':'显示密码'" @click="reveal=!reveal"><EyeOff v-if="reveal"/><Eye v-else/></button></div></label>
+        <p class="error" v-if="error">{{error}}</p>
+        <button class="primary" :disabled="busy">登录 <LoaderCircle v-if="busy" class="spin"/><ArrowRight v-else/></button>
+      </form>
+    </section>
+  </main>
+  <div v-else class="desk" @click="menu=false">
+    <header>
+      <div class="brand"><img src="/logo.svg" alt="">{{session.site}}</div>
+      <span class="divider"></span><nav class="desk-tabs">
+        <button :class="{current:!managing}" @click="showDevices()">设备管理</button>
+        <button :class="{current:managing==='wall'}" @click="view('wall')">多屏控制</button>
+        <button v-if="session.role==='admin'" :class="{current:managing==='admin'}" @click="view('admin')">系统管理</button>
+        <button :class="{current:managing==='proxy'}"  @click="showProxies">代理管理</button>
+      </nav>
+      <div class="account">
+        <button @click.stop="menu=!menu" :disabled="busy"><b>{{session.name[0].toUpperCase()}}</b><span class="account-name">{{session.name}}</span><ChevronDown :size="15"/></button>
+        <div v-if="menu" class="dropdown">
+          <button @click="open('password')"><KeyRound/>修改密码</button>
+          <button @click="signOut"><LogOut/>退出登录</button>
+        </div>
+      </div>
+    </header>
+    <div v-if="offline" class="warn">{{offline}}<button @click="refresh">重试</button></div>
+    <Wall v-if="managing==='wall'" :devices="devices" :dirs="dirs" :host="host" @notify="notify" @refresh="refresh" @expand="expandDevice" @dialog="wallDialog"/>
+    <Admin v-else-if="managing==='admin' && session.role==='admin'" @notify="notify" @updated="refresh"/>
+    <Proxies v-else-if="managing==='proxy'" :catalog="catalog" :devices="devices" @load="loadCatalog" @notify="notify" @devices="showDevices()" @openDevice="showDevices"/>
+    <main v-else class="workspace">
+      <aside>
+        <div class="row"><h2>{{session.role==='admin'?'全部设备':'我的设备'}} <span class="count">{{list.length}}</span></h2>
+          <button class="icon" title="刷新" @click="refresh"><RefreshCw/></button></div>
+        <select class="folder-filter" aria-label="设备目录" v-model="folder" @change="query='';selected=devices.find(d=>!folder||d.directory_id===folder)?.id||''">
+          <option value="">全部目录</option><option v-for="dir in dirs" :key="dir.id" :value="dir.id">{{dir.name}}</option>
+        </select>
+        <div class="field search"><Search/><input v-model="query" type="search" placeholder="搜索设备"></div>
+        <button class="primary" :disabled="!dirs.length" @click="open('create')"><Plus/>添加设备</button>
+        <div class="list">
+          <button v-for="d in list" :key="d.id" :class="['device', {chosen:d.id===selected}]" @click="selected=d.id">
+            <span class="symbol"><Smartphone :size="22"/></span>
+            <span class="metadata"><strong>{{d.name}}</strong><small>{{dirs.find(x=>x.id===d.directory_id)?.name}} · {{d.owner.name}}</small></span>
+            <span :class="['status', d.state]">{{stateMap[d.state]}}</span>
+          </button>
+          <p v-if="!list.length">{{query?'未找到匹配设备':host?'暂无设备':'正在获取设备…'}}</p>
+        </div>
+        <div class="host" v-if="host"><div class="row"><span><Server/>主机资源</span><span>{{host.active}} / {{host.limit}} 台运行</span></div>
+          <div class="meter"><i :style="{width:100*host.active/host.limit+'%'}"></i></div>
+          <small>可用内存 {{(host.memory/1024).toFixed(1)}} GB <span v-if="maxRunning">个人上限 {{maxRunning}} 台</span></small>
+        </div>
+      </aside>
+      <section v-if="active" :class="['panel',{expanded}]">
+        <div class="panelhead">
+          <div class="summary"><div class="name"><h2>{{active.name}}</h2><span :class="['status',active.state]">{{stateMap[active.state]}}</span></div>
+            <small>Android 13 <em>·</em> {{active.resolution.replace('x',' × ')}} <em>·</em>
+              <span :class="{enabled:active.gms}">{{online?active.gms?'Google 服务已启用':'Google 服务异常':'Google 服务待检测'}}</span>
+            </small>
+          </div>
+          <div class="actions">
+            <button class="outline" :disabled="busy" @click="open('edit')" title="编辑设备"><Pencil/><span>编辑</span></button>
+            <button class="outline" v-if="online || active.state==='booting'" :disabled="busy" @click="open('restart')" title="重启设备"><RotateCw/><span>重启</span></button>
+            <button class="outline" v-if="online || active.state==='booting'" :disabled="busy" @click="open('stop')" title="关闭设备"><Power/><span>关机</span></button>
+            <button class="outline danger" @click="open('delete')" :disabled="busy" title="删除设备"><Trash2/></button>
+          </div>
+        </div>
+        <div class="network-bar">
+          <button class="textlink" @click="open('network')" title="设置设备代理"><Globe2/>{{routeName}}<ChevronDown/></button>
+          <template v-if="active.network?.route">
+            <span class="protected"><ShieldCheck/>禁止直连</span>
+            <span :class="{error:active.network.status==='failed'}" :title="active.network.message">
+              {{active.network.exit_ip?active.network.exit_ip+' · '+active.network.latency+' ms':networkState[active.network.status]}}
+            </span>
+            <small v-if="active.network.expires">到期 {{new Date(active.network.expires*1000).toLocaleString()}}</small>
+            <button class="textlink" :disabled="busy || !online" @click="networkAction('network/test')">检测出口</button>
+            <button class="textlink" :disabled="busy || !online" @click="networkAction('proxy/rotate')"><ArrowRightLeft/>切换线路</button>
+          </template>
+          <button v-else-if="active.mine" class="textlink" @click="open('network')">绑定代理</button>
+        </div>
+        <div class="stage">
+          <button class="expand" :title="expanded?'退出全屏':'全屏'" @click="expanded=!expanded"><Minimize v-if="expanded"/><Maximize v-else/></button>
+          <template v-if="online">
+            <Screen ref="screen" :key="active.id" :device="active" @input="input" @notify="notify"/>
+            <WebCamera :key="'camera-'+active.id" :device="active" @notify="notify" @enable="open('camera')" @secure="open('secure')"/>
+            <div class="tools">
+              <button v-for="[key,label,icon] in tools" :key="key" :title="label" :aria-label="label"
+                @click="key==='save'?screen.save():key==='text'?open('text'):input({key})"><component :is="icon"/></button>
+            </div>
+            <div class="navkeys">
+              <button title="返回" @click="input({key:'back'})"><ArrowLeft/></button>
+              <button title="主屏幕" @click="input({key:'home'})"><Circle/></button>
+              <button title="最近任务" @click="input({key:'recent'})"><Square/></button>
+            </div>
+          </template>
+          <div v-else-if="active.state==='booting'" class="placeholder"><LoaderCircle class="spin" :size="35"/><h3>正在启动 Android</h3><p>首次启动需要一些时间，画面会自动连接</p></div>
+          <div v-else class="placeholder"><Smartphone :size="42"/><h3>{{active.state==='stopped'?'设备已关机':'设备状态异常'}}</h3>
+            <button :disabled="busy" class="primary" @click="submit('start')"><Power/>启动设备</button></div>
+        </div>
+      </section>
+      <section v-else class="panel placeholder"><MonitorSmartphone :size="48"/><h2>{{offline?'控制服务未连接':host?(dirs.length?'当前目录暂无设备':'请联系管理员分配目录'):'正在加载'}}</h2>
+        <button v-if="host && dirs.length" class="primary" @click="open('create')"><Plus/>添加设备</button></section>
+    </main>
+    <div class="backdrop" v-if="modal" @click.self="!busy && (modal='')">
+      <form class="dialog" @submit.prevent="submit()" role="dialog" aria-modal="true">
+        <div class="row"><h2>{{titles[modal]}}</h2><button class="icon" type="button" @click="modal=''" :disabled="busy"><X/></button></div>
+        <template v-if="['create','edit'].includes(modal)">
+          <label>一级目录<select required v-model="form.directory_id" :disabled="modal==='edit' && session.role!=='admin'">
+            <option v-for="dir in editableDirs" :key="dir.id" :value="dir.id">{{dir.name}}</option>
+          </select></label>
+          <label>设备名称<input required v-model="form.name" maxlength="48" placeholder="例如 Pixel 02"></label>
+          <label>显示分辨率<select v-model="form.resolution" :disabled="modal==='edit' && active?.state!=='stopped'">
+            <option v-for="r in ['540x960','720x1280','1080x1920']" :key="r" :value="r">{{r.replace('x',' × ')}}</option>
+          </select></label>
+          <p v-if="modal==='edit'">修改分辨率前请先关机，设备数据会保留。</p>
+          <p v-else>Android 13 · 已集成 Google Play 服务。创建后自动启动。</p>
+        </template>
+        <template v-else-if="modal==='network'">
+          <p>{{active?.name}} · 当前{{routeName}}<br>{{active?.network?.message}}</p>
+        </template>
+        <template v-else-if="modal==='password'">
+          <label>当前密码<input type="password" autocomplete="current-password" required v-model="form.current"></label>
+          <label>新密码<input type="password" autocomplete="new-password" required minlength="12" v-model="form.password" placeholder="至少 12 个字符"></label>
+        </template>
+        <label v-else-if="modal==='text'">先点选安卓输入框，再发送文本
+          <textarea class="send-text" v-model="form.text" rows="4" required maxlength="1024" autocomplete="off" placeholder="支持中文、英文和多行文本，也可点击画面直接打字"/>
+        </label>
+        <template v-else-if="modal==='secure'">
+          <p>普通局域网 HTTP 页面无法调用浏览器摄像头。在服务器本机打开本机入口，其他电脑或手机请使用受信任的 HTTPS 证书。</p>
+          <div class="camera-links"><a href="http://127.0.0.1:9080/">本机入口</a><a :href="secureUrl">局域网 HTTPS</a></div>
+        </template>
+        <p v-else-if="modal==='camera'">「{{active?.name}}」需要更换为带相机服务的镜像并重启。将保留应用数据和代理绑定，当前操作会中断。重启后再次点击共享摄像头，浏览器授权后安卓应用即可使用画面。</p>
+        <p v-else-if="modal==='delete'">确定删除「{{active?.name}}」？设备和全部应用数据将永久删除，此操作无法撤销。</p>
+        <p v-else>确定{{modal==='stop'?'关闭':'重启'}}「{{active?.name}}」？当前操作将中断。</p>
+        <template v-if="modal==='create'||(['network','edit'].includes(modal)&&active?.mine)">
+          <label>网络出口<select v-model="form.route">
+            <option value="">直连（不使用代理）</option>
+            <optgroup v-if="catalog.proxies.length" label="独立线路">
+              <option v-for="p in catalog.proxies" :key="p.id" :value="'proxy:'+p.id">{{p.name}} · {{p.protocol.toUpperCase()}}</option>
+            </optgroup>
+            <optgroup v-if="catalog.pools.length" label="代理池">
+              <option v-for="g in catalog.pools" :key="g.id" :value="'pool:'+g.id">{{g.name}} · {{g.members.length}} 条</option>
+            </optgroup>
+          </select></label>
+          <p v-if="form.route">自动启用断线保护。代理不可用时禁止直接联网，网页控制仍可使用。</p>
+          <button class="textlink" type="button" style="margin-top:12px" @click="showProxies">前往代理管理 <ArrowRight/></button>
+        </template>
+        <p v-if="error" class="error">{{error}}</p>
+        <div class="footer" v-if="modal!=='secure'"><button type="button" class="outline" :disabled="busy" @click="modal=''">取消</button>
+          <button :class="['primary',{destructive:modal==='delete'}]" :disabled="busy"><LoaderCircle v-if="busy" class="spin"/><Check v-else/>
+          {{modal==='camera'?'重启并启用':modal==='create'?'创建并启动':modal==='delete'?'确认删除':'确定'}}</button></div>
+      </form>
+    </div>
+    <div class="toast" role="status" v-if="toast"><AlertCircle v-if="toast.includes('失败')"/><CheckCircle2 v-else/>{{toast}}</div>
+  </div>
+</template>

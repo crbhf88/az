@@ -1,0 +1,190 @@
+# DroidDesk 安卓设备工作台
+
+DroidDesk 是基于 reDroid、Laravel、Vue 和 Python 的安卓模拟器管理平台。支持多用户授权、多屏控制、设备独立代理及网页摄像头。首次部署请阅读[换机部署](#换机部署)。
+
+登录后选择设备，在画面上点击、按住或拖动。工具栏可唤醒屏幕、操作音量、发送文本、打开 Play 商店和保存截图。右上角账号菜单可以修改密码和退出。
+
+## 账号与目录
+
+管理员登录后，进入「系统管理 → 用户管理」创建账号，设置角色和同时运行上限。进入「目录管理」新建一级目录，点击「分配用户」勾选可访问的普通用户。普通用户默认可同时运行 1 台，管理员受主机容量限制。停用账号会使其会话失效，已运行的设备可由管理员另行关闭。最近 150 条操作记录可在「操作日志」查看。密码和键盘内容不进入操作日志。
+
+用户可以在获授权的目录中创建设备，同目录成员仅看到自己的设备。管理员可操作全部设备并在「编辑」中移动设备。移动时必须保证原所有者有目标目录权限。撤销授权前先移走该用户在目录中的设备，删除目录前先清空目录。设备的所有者、代理配置不会随目录变更。管理员代管他人设备时只能检测或轮换当前线路，代理绑定由设备所有者修改。
+
+## 多屏控制
+
+打开「多屏控制」选择目录、状态及列数，管理员还可以按用户过滤。点击画面独立操作，键盘只发往当前输入焦点，点击右上角放大回到单屏。每页最多展示 4 台，服务端所有用户共用 4 路实时画面。选中设备走原尺寸画面，其他设备使用低帧率预览。切换焦点或离开页面会结束当前摄像头共享。
+
+勾选设备后可批量启动、关机和重启。按选择顺序执行，逐项显示结果。已启动设备和启动中的设备都计入个人配额，容量不足时可先关闭空闲设备。主机默认最多运行 2 台，增加显示列数不会改变运行上限。
+
+## 直接打字
+
+用鼠标点击画面里的安卓输入框，左上角出现「键盘已连接」后可以直接打字。支持电脑中文输入法选词、粘贴、Ctrl/Cmd+A、方向键、回车、退格、Delete 和 Tab。按 Esc 或点击画面以外的位置退出。单次粘贴最多 1024 个字符，也可通过工具栏「发送文本」输入多行内容。文字按输入顺序排队，慢速设备上请等文字显示后再切换设备。网页不接管其他表单的键盘。
+
+普通英文走 Android 系统按键。首次输入中文、表情、百分号或多行文字时，控制服务会在该设备安装本项目签名的 DroidDesk 输入组件，可能需要数秒。组件无网络权限，不读取剪贴板，通过安卓输入法接口写入当前编辑框，完成后自动切回原输入法。组件留在该设备上供后续使用。自绘键盘、限制第三方输入法的安全控件可能不接受文字。不要在未启用 HTTPS 的站点输入敏感信息。
+
+组件源代码位于 android/keyboard，部署使用 agent/keyboard.apk。修改源码后以普通用户运行 ./deploy/build-keyboard.sh，再执行 sudo ./deploy/install-agent.sh。构建使用 JDK、android-sdk-platform-23、dalvik-exchange、aapt、zip、apksigner 和 openssl。请妥善备份 ~/.local/share/droiddesk/keyboard.jks 及同目录的 keyboard.jks.pass，更新已安装的组件需要相同的签名。不要将密钥放入网站目录。
+
+## 网页摄像头
+
+通过受信任的 HTTPS 或服务器本机回环地址访问。为设备启用摄像头后，点击共享并允许浏览器使用摄像头，安卓应用即可读取画面。宝塔内网测试可运行 `sudo ./deploy/install-camera-web.sh <服务器IPv4地址>` 生成自签名证书并配置 Nginx，需先建立对应的 IP 站点。已有 HTTPS 的站点请直接使用现有证书。
+
+项目包含 Android 13 x86_64 镜像所需的摄像头组件及源代码。通常无需重新编译。可选的 `deploy/build-camera.sh` 需要 Pillow、NDK r25c 和与目标镜像匹配的 Android 13 编译依赖。将 `CAMERA_SDK` 指向包含 `gen/aidl` 生成头文件、`hardware`、`cutils`、`system` 头文件及 `lib` 链接库的目录，使用 `ANDROID_NDK_HOME` 指定 NDK 路径。
+
+## 本机维护
+
+- 宝塔 Nginx 的站点根目录必须指向项目的 public 子目录。
+- 站点使用 PHP 8.4、Laravel 12、Vue 3、MySQL 数据库 和本机 Redis。Redis 保存会话和锁。数据库凭据及应用密钥只在服务器 .env 中配置，不要提交。管理员账号和密码由安装者设置。通过下面的交互命令创建账号或重设已有账号的密码。
+- 设备以用户为单位隔离，重命名不影响运行。关机后才可调整分辨率。各设备有独立的 Docker 数据卷 gg-<UUID>-data 。删除会清空整个卷，包括登录状态与应用数据。关机、重启和调整分辨率保留数据。宿主机重启后可在网页手动开机。
+- Python 服务由 systemd 管理，通过本地 Unix socket 供 Laravel 和 Nginx 使用。Docker 网络 droiddesk 禁止容器间直接通信，无主机 ADB 端口映射。画面由 Android screencap 采集，经 JPEG 编码后按帧推送。网页退出或切换后台会中断传输。连接定期重新鉴权。画面无音频，帧率随主机负载变化。
+- 这台机器默认允许 2 台同时运行，低于 1100 MiB 可用内存时暂停启动新设备。单容器限制 3 个 CPU 和 2400 MiB 内存。首次启动及 Google 更新期间资源占用较高。创建失败时保留设备记录，可稍后启动或删除。可用 systemctl edit droiddesk 设置服务环境变量 MAX_RUNNING，重启服务生效。
+
+```bash
+cd /path/to/az
+php -d disable_functions= artisan desk:user admin --admin
+php -d disable_functions= artisan migrate:status
+sudo systemctl status droiddesk
+sudo journalctl -u droiddesk -n 50
+sudo docker ps -a --filter label=io.droiddesk.managed=1
+python3 -B -m unittest discover -s tests
+php -d disable_functions= tests/accounts.php
+php -d disable_functions= tests/network.php
+```
+
+以下命令分别用于更新前端、PHP 依赖、数据库结构和 Python 服务。PHP 的 CLI 参数只作用于当前命令。修改 Python 源码后需重新安装服务副本。
+
+```bash
+./deploy/build-web.sh
+composer install --no-dev
+php -d disable_functions= artisan migrate --force
+sudo ./deploy/install-agent.sh
+```
+
+## 换机部署
+
+1. 准备 Linux x86_64、带 binderfs 的 binder_linux、Docker、Python 3.11+ 和 Pillow、PHP 8.4 FPM（含 fileinfo、pdo_mysql、redis、curl、mbstring）、Composer 2、Node 22.12+、npm、Redis 和 MySQL。此部署脚本使用宝塔的 www 组。Web 进程不应加入 docker 组。
+2. 预先准备空 MySQL 库和有建表权限的专用账号。准备 Redis、/dev/net/tun 和支持 nftables 的内核。按下列步骤安装依赖及系统服务。在新服务器上先不要创建项目根目录的 .env 文件。单独部署的 Web 账号不需要 Docker 或 sudo 权限。
+3. 配置 HTTPS 和站点根目录后，在服务器本地生成 30 分钟有效的一次性安装口令。首次打开首页会进入 /install，按向导检查环境、配置数据库和 Redis、创建管理员及首个目录。安装只允许 HTTPS 或本机回环请求。若口令失效，可在安装完成前重新运行口令命令。
+
+```bash
+mkdir -p storage/framework/{cache/data,sessions,views} storage/logs storage/app bootstrap/cache
+composer install --no-dev
+npm ci && npm run build
+sudo chown -R www:www storage bootstrap/cache
+sudo ./deploy/build-image.sh
+sudo ./deploy/build-gateway.sh
+sudo ./deploy/install-agent.sh
+sudo -u www php deploy/prepare-install.php
+
+# 安装页面显示完成后，启用代理监控及队列
+sudo ./deploy/install-network.sh
+```
+
+向导生成的 .env 和安装锁保存在 storage/app/desk-install，只有网站运行用户能读取。备份该目录及数据库，避免丢失 APP_KEY。向导不会覆盖非空数据库，建表中断后使用新的空库重试。已配置根目录 .env 的旧站点继续读取原文件。升级时备份数据库、原配置和代码，运行迁移和服务更新命令即可。已有 admin 账号自动升级为管理员，已有设备保留所有者并移入默认目录。旧站使用其他账号名时，可用 php artisan desk:user 账号名 --admin 设置管理员并重置其密码。不要在已安装站点重新生成 APP_KEY。
+
+Nginx 站点保留 PHP-FPM 的映射，设置站点根目录为 public，并把 deploy/stream.conf 放在宝塔对应站点的 extension 目录内。下列指令需位于 server 作用域，避免重复定义 location。
+
+```nginx
+fastcgi_intercept_errors off;
+location / { try_files $uri $uri/ /index.php?$query_string; }
+```
+
+## 管理接口和测试
+
+在已安装 Composer 依赖且没有配置站点的源码副本中，可使用临时应用密钥运行测试。PHP 测试需要 pdo_sqlite，Python 测试需要 Pillow。
+
+```bash
+export APP_KEY="base64:$(openssl rand -base64 32)"
+php -d disable_functions= tests/accounts.php
+php -d disable_functions= tests/network.php
+python3 -B -m unittest discover -s tests
+unset APP_KEY
+```
+
+同源请求使用 JSON，携带会话 Cookie 和 Accept: application/json。先 GET /api/session，随后把返回的 csrf 放入 X-CSRF-TOKEN 请求头。登录、改密、退出后使用新返回的 csrf。所有设备接口都校验登录和设备归属。
+
+| 方法和路径 | 用途 |
+| --- | --- |
+| GET /api/directories | 当前账号可以访问的一级目录 |
+| GET、POST /api/admin/users | 用户列表及新建用户 |
+| PATCH /api/admin/users/{id} | 修改 role、enabled、max_running 或重置 password |
+| GET、POST /api/admin/directories | 目录及授权成员、新建目录 |
+| PATCH、DELETE /api/admin/directories/{id} | 重命名或删除空目录 |
+| PUT /api/admin/directories/{id}/users | members 为授权账号 ID 数组 |
+| GET /api/admin/logs | 最近 150 条操作日志 |
+| POST /api/devices/batch | action 取 start、stop 或 restart，ids 为设备 UUID 数组，results 按设备返回结果 |
+| POST /api/login | name、password 登录 |
+| GET /api/devices | 设备、状态、Google 包检测和主机可用内存 |
+| POST /api/devices | name、directory_id、resolution 创建并启动，分辨率可选 540x960、720x1280、1080x1920 |
+| PATCH /api/devices/{id} | 同时提交 name、resolution，管理员可附带 directory_id 移动设备 |
+| POST /api/devices/{id}/start 或 stop 或 restart | 对指定设备执行开机、关机或重启 |
+| POST /api/devices/{id}/input | key 为 tap 时提交 x、y，swipe 另传 endX、endY、duration 毫秒。也支持 home、back、recent、store 等快捷键 |
+| GET /api/devices/{id}/stream | 重复读取 4 字节大端长度和对应长度的 JPEG，连接结束后重新请求 |
+| DELETE /api/devices/{id} | 永久删除设备和对应数据卷 |
+| POST /api/logout | 注销会话 |
+
+使用专用测试账号执行以下集成测试，需有一个空闲运行名额。测试会创建并清理一台临时设备。
+
+```bash
+DESK_URL=https://desk.example.com DESK_USER=test python3 tests/lifecycle.py
+```
+
+## 使用边界
+
+当前 HTTP 站点限可信内网。输入敏感账号前请配置受信任的 HTTPS 证书，更新 APP_URL 和 SESSION_SECURE_COOKIE=true。reDroid 容器使用 privileged 模式，仅允许可信管理员运行可信软件。不要公开 Docker socket、控制服务或 ADB。Web 显示 Google 服务已启用表示检测到启用的 GMS、GSF、Play 商店三个包。Google 账号登录、设备认证和具体应用兼容性需分别验证。
+
+参考 [reDroid 部署文档](https://github.com/remote-android/redroid-doc) 和 [MindTheGapps Android 13 x86_64 发布页](https://github.com/MindTheGapps/13.0.0-x86_64/releases)。
+
+## 代理管理
+
+从顶部「代理管理」添加线路，选择「测试」查看最近一次检测的出口和延迟。回到「我的设备」点击画面上方的「绑定代理」，也可在添加、编辑设备时选择出口。首次绑定和明确解绑会重建正在运行的容器并保留数据卷。已隔离设备在不同代理之间切换时不重启 Android，但原有 TCP 连接会中断。解绑会恢复直连。既有设备默认直连。
+
+| 接入类型 | 配置方法 |
+| --- | --- |
+| 固定线路 | 填写 HTTP CONNECT 或 SOCKS5、公网 IPv4 或域名、端口以及可选的账号密码 |
+| 动态网关 | 填写服务商给出的网关。可在账号和密码中使用 {session} 和 {device}，实际会话参数以服务商为准 |
+| API 提取 | 输入 HTTP(S) URL，GET 查询参数直接写到 URL，POST 正文按服务商要求填写，请求头为 JSON 对象。优先用 HTTPS。 |
+| 代理池 | 按使用顺序勾选已有线路。间隔填 0 表示保持当前线路，正整数表示轮换分钟数 |
+
+批量导入每行一条，最多 200 条。支持 host:port、host:port:user:pass、http://user:pass@host:port 和 socks5://user:pass@host:port。URL 中的特殊字符请进行百分号编码。
+
+API 可返回单行文本或 JSON。示例响应为 `{"data":[{"ip":"proxy.example.com","port":1080,"ttl":300}]}`，对应字段映射为 `{"host":"data.0.ip","port":"data.0.port","ttl":"data.0.ttl"}`。可映射 username、password 和 expires（Unix 秒级时间戳）。无有效期时用默认 TTL。请求 URL、请求头值、正文可以用 {session} 和 {device}。提取测试会消耗一次服务商请求，测试出口和设备实际使用的出口可能不同。
+
+- 服务商 API 限制公网 IPv4 和端口 80、443、8080、8443，不跟随跳转。检测先用 api.ipify.org，若站点不可用则通过同一代理尝试 checkip.amazonaws.com，网关使用经代理的 Cloudflare DoH。宿主机遇到本地 198.18.0.0/15 映射时用 Google DoH 查询代理或服务商的公网地址。
+- 已绑定设备只接入自己的网络空间，不连接宿主机直连网桥。独立网关通过 veth、nftables、sing-box TUN 转发。IPv6 外网和 HTTP 不支持的 UDP 被阻断。SOCKS5 可按需勾选 UDP，需上游接受 UDP ASSOCIATE 且中继与代理同 IP。握手成功不能保证具体游戏或语音服务可用。
+- 代理列表会显示最近一次失败原因。TCP 已连接但未收到 SOCKS5 握手响应时，先向服务商确认该端口是否提供标准 SOCKS5、线路是否在有效期内、是否限制服务器来源 IP。只有完成握手后才能验证账号密码。
+- 后台约每 60 秒检测一次。连续三次失败会尝试下一条线路，单线路会重新申请或连接。动态租约通常提前 60 秒续取，短租约提前一半时间。租约到期网关自行阻断。过短的租约可能在网络延迟或队列繁忙时出现断网，建议至少 120 秒。出口 IP 会随服务商策略变化，平台无法强制固定或保证每次不同。
+- 设备栏显示上次检测结果。「检测出口」从设备网络空间验证出口，异常时会触发恢复逻辑。「切换线路」会尝试下一条池成员，单独绑定时重新建立会话。代理故障和应用断网不会影响 Docker 画面及控制通道。
+- 密码、动态 API 配置和当前租约由 Laravel APP_KEY 加密保存。务必备份 APP_KEY。编辑时空白的账号密码沿用旧值。API 地址留空保留整套旧提取配置，重新输入地址时一并填写请求头、正文和字段映射。日志仅显示结果。当前 HTTP 站点没有传输加密，请在可信网络中配置 HTTPS 后再提交真实凭据。
+
+### 部署和测试
+
+下面的命令适用于当前 amd64 宝塔主机。换机还需要 curl、Docker、Redis、可用的 /dev/net/tun 和 nftables 内核支持。网关构建脚本校验 sing-box 1.14.9 的下载摘要。应用变更后重启常驻监控和队列服务，Python 网络模块需重新安装副本。
+
+```bash
+php -d disable_functions= artisan migrate --force
+sudo ./deploy/build-gateway.sh
+sudo ./deploy/install-network.sh
+./deploy/build-web.sh
+sudo systemctl status droiddesk droiddesk-monitor droiddesk-worker
+sudo journalctl -u droiddesk-worker -u droiddesk-monitor -n 40
+python3 -B -m unittest discover -s tests
+php -d disable_functions= tests/accounts.php
+php -d disable_functions= tests/network.php
+```
+
+安装脚本创建两个常驻服务。monitor 定期扫描到期的绑定并将设备 ID 发到 Redis 队列 droiddesk-net，worker 负责健康检测、续期和轮换。每台运行中的代理设备会额外使用一个轻量网络容器和一个网关容器。不要单独清理仍在使用的网络容器。停机时自动清理，重新开机时重建。
+
+| 接口 | 用途 |
+| --- | --- |
+| GET /api/proxies | 当前账号的线路、代理池和最近 100 条事件 |
+| POST /api/proxies | 创建线路，kind 选 static、gateway 或 api |
+| PATCH 或 DELETE /api/proxies/{id} | 编辑或删除线路 |
+| POST /api/proxies/import | 批量导入，参数为 lines 和默认 protocol |
+| POST /api/proxies/{id}/test | 检测代理，API 类型会实际提取 |
+| POST /api/proxy-providers/{id}/fetch | 重新提取并验证，不回传认证信息 |
+| POST /api/proxy-pools | 创建代理池，提交 name、members、interval_minutes |
+| PATCH 或 DELETE /api/proxy-pools/{id} | 修改或删除代理池 |
+| PUT /api/devices/{id}/proxy | route 为 proxy:1 或 pool:1，明确提交空字符串解除绑定。新建设备也可携带 route |
+| GET /api/devices/{id}/network | 读取最近网络状态 |
+| POST /api/devices/{id}/network/test | 立即检测当前出口 |
+| POST /api/devices/{id}/proxy/rotate | 手动切换 |
