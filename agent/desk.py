@@ -278,6 +278,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise Problem('请重启此设备以启用安卓相机服务')
                 result = camera.handle(name,data)
             elif action in ('gmail-install','gmail-open'):
+                name = device_name(data['id'])
                 if containers().get(name) != 'running' or not gmail.available(name):
                     raise Problem('设备尚未启动完成')
                 result=gmail.handle(name, action)
@@ -288,7 +289,8 @@ class Handler(BaseHTTPRequestHandler):
             elif action in ('network-apply','network-check'):
                 result = route_network(device_name(data['id']),data)
             else:
-                result = lifecycle(action, device_name(data['id']), data['resolution'],data.get('isolated') is True)
+                name = device_name(data['id'])
+                result = lifecycle(action, name, data['resolution'],data.get('isolated') is True)
                 if result.get('running'):
                     gmail.schedule(name)
             self.reply(result)
