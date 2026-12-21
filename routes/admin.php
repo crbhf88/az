@@ -5,6 +5,8 @@ use Illuminate\Support\Facades\Route;
 Route::get('directories',[AdminController::class,'directories']);
 Route::prefix('admin')->middleware([AccountGuard::class.':admin','throttle:120,1'])
     ->controller(AdminController::class)->group(function() {
+        Route::get('resources','resources');
+        Route::put('resources','saveResources');
         Route::get('users','users');
         Route::post('users','account');
         Route::patch('users/{id}','account')->whereNumber('id');

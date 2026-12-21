@@ -6,6 +6,27 @@ use Illuminate\Support\Facades\{DB,Hash};
 use Illuminate\Validation\Rule;
 
 final class AdminController {
+    public function resources(Request $r) {
+        abort_unless($r->user()->isAdmin(),403,'需要管理员权限');
+        return Agent::call('resource-get');
+    }
+
+    public function saveResources(Request $r) {
+        abort_unless($r->user()->isAdmin(),403,'需要管理员权限');
+        $values=$r->validate([
+            'max_running'=>'required|integer|between:1,100',
+            'cpus'=>'required|integer|min:1',
+            'memory_mib'=>'required|integer|min:1024',
+            'min_available_mib'=>'required|integer|min:512',
+        ],['*.integer'=>'资源设置必须为整数','*.required'=>'请填写全部资源设置',
+           '*.min'=>'资源设置不能小于 :min','max_running.between'=>'同时运行上限应为 1 至 100 台']);
+        $limits=array_map('intval',$values);
+        $result=Agent::call('resource-set',null,['limits'=>$limits]);
+        Access::log($r->user(),'修改主机资源',sprintf('同时运行 %d 台 · 单台 %d 核 / %d MiB · 开机门槛 %d MiB',
+            $limits['max_running'],$limits['cpus'],$limits['memory_mib'],$limits['min_available_mib']));
+        return $result;
+    }
+
     public function users() {
         return ['users'=>User::withCount('devices')->orderBy('id')->get()];
     }

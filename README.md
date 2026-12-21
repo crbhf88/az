@@ -62,6 +62,19 @@ sudo systemctl restart droiddesk
 
 勾选设备后可批量启动、关机和重启。按选择顺序执行，逐项显示结果。已启动设备和启动中的设备都计入个人配额，容量不足时可先关闭空闲设备。主机默认最多运行 2 台，增加显示列数不会改变运行上限。
 
+## 主机资源
+
+管理员进入「系统管理 → 主机资源」查看当前运行数、可用内存和主机 CPU。每台服务器单独保存设置，修改记录可在「操作日志」查看。
+
+| 设置 | 默认值 | 生效时间 |
+| --- | --- | --- |
+| 同时运行上限 | 2 台 | 保存后限制所有账号的新开机操作，降低上限不会关闭正在运行的设备 |
+| 开机所需可用内存 | 1100 MiB | 每次开机前检查系统 MemAvailable，不预留内存 |
+| 单台 CPU 上限 | 3 核，最多为主机核数 | 新建容器或关机后再开机，直接重启不更新 |
+| 单台内存上限 | 2400 MiB | 同上，按需占用，过低可能导致应用退出 |
+
+每个账号最多保存 100 台设备。添加设备时可取消「创建后尝试开机」。个人配额已满、主机运行数已满或可用内存不足时，自动保存为关机状态，释放资源后需手动启动。首次开机和 Google 更新时内存消耗较高，增加运行台数时请观察主机负载。实时画面仍为所有用户共用 4 路。
+
 ## 直接打字
 
 用鼠标点击画面里的安卓输入框，左上角出现「键盘已连接」后可以直接打字。支持电脑中文输入法选词、粘贴、Ctrl/Cmd+A、方向键、回车、退格、Delete 和 Tab。按 Esc 或点击画面以外的位置退出。单次粘贴最多 1024 个字符，也可通过工具栏「发送文本」输入多行内容。文字按输入顺序排队，慢速设备上请等文字显示后再切换设备。网页不接管其他表单的键盘。
@@ -82,7 +95,7 @@ sudo systemctl restart droiddesk
 - 站点使用 PHP 8.4、Laravel 12、Vue 3、MySQL 数据库 和本机 Redis。Redis 保存会话和锁。数据库凭据及应用密钥只在服务器 .env 中配置，不要提交。管理员账号和密码由安装者设置。通过下面的交互命令创建账号或重设已有账号的密码。
 - 设备以用户为单位隔离，重命名不影响运行。关机后才可调整分辨率。各设备有独立的 Docker 数据卷 gg-<UUID>-data 。删除会清空整个卷，包括登录状态与应用数据。关机、重启和调整分辨率保留数据。宿主机重启后可在网页手动开机。
 - Python 服务由 systemd 管理，通过本地 Unix socket 供 Laravel 和 Nginx 使用。Docker 网络 droiddesk 禁止容器间直接通信，无主机 ADB 端口映射。画面由 Android screencap 采集，经 JPEG 编码后按帧推送。网页退出或切换后台会中断传输。连接定期重新鉴权。画面无音频，帧率随主机负载变化。
-- 这台机器默认允许 2 台同时运行，低于 1100 MiB 可用内存时暂停启动新设备。单容器限制 3 个 CPU 和 2400 MiB 内存。首次启动及 Google 更新期间资源占用较高。创建失败时保留设备记录，可稍后启动或删除。可用 systemctl edit droiddesk 设置服务环境变量 MAX_RUNNING，重启服务生效。
+- 更新旧部署时请同步 agent/desk.py 和 deploy/droiddesk.service 到 /opt/droiddesk/desk.py 和 /etc/systemd/system/droiddesk.service，执行 `sudo systemctl daemon-reload && sudo systemctl restart droiddesk`。控制服务通过 systemd StateDirectory 持久保存 /var/lib/droiddesk-resources/limits.json。首次保存前使用服务环境变量 MAX_RUNNING 和默认资源设置，保存后以配置文件为准。
 
 ```bash
 cd /path/to/az
@@ -158,13 +171,14 @@ unset APP_KEY
 | GET、POST /api/admin/directories | 目录及授权成员、新建目录 |
 | PATCH、DELETE /api/admin/directories/{id} | 重命名或删除空目录 |
 | PUT /api/admin/directories/{id}/users | members 为授权账号 ID 数组 |
+| GET、PUT /api/admin/resources | 读取主机资源，保存时提交整数 max_running、cpus、memory_mib、min_available_mib |
 | GET /api/admin/logs | 最近 150 条操作日志 |
 | POST /api/devices/batch | action 取 start、stop 或 restart，ids 为设备 UUID 数组，results 按设备返回结果 |
 | POST /api/login | name、password 登录 |
 | GET /api/devices | 设备状态、Google 服务、可用内存和 gmail 状态（installed / installing / missing / unavailable / failed / disabled / unknown） |
 | POST /api/devices/{id}/gmail/install | 异步安装或补装 Gmail，返回 HTTP 202，轮询设备列表查看结果 |
 | POST /api/devices/{id}/gmail/open | 打开当前设备中的 Gmail |
-| POST /api/devices | name、directory_id、resolution 创建并启动，分辨率可选 540x960、720x1280、1080x1920 |
+| POST /api/devices | name、directory_id、resolution，auto_start 默认 true，返回 started 和 reason。分辨率可选 540x960、720x1280、1080x1920 |
 | PATCH /api/devices/{id} | 同时提交 name、resolution，管理员可附带 directory_id 移动设备 |
 | POST /api/devices/{id}/start 或 stop 或 restart | 对指定设备执行开机、关机或重启 |
 | POST /api/devices/{id}/input | key 为 tap 时提交 x、y，swipe 另传 endX、endY、duration 毫秒。也支持 home、back、recent、store 等快捷键 |

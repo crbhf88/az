@@ -207,7 +207,7 @@ async function open(type) {
       editableDirs.value=directories.filter(dir=>d.owner.role==='admin'||dir.members.includes(d.owner.id))
     }catch(e){notify(e.message);return}
   }
-  form.value = {id:d?.id,directory_id:type==='create'?(folder.value||dirs.value[0]?.id):d?.directory_id,route:type==='create'?'':(d?.network?.route||''), name:type==='edit'?d.name:'',resolution:type==='edit'?d.resolution:'720x1280'}
+  form.value = {id:d?.id,auto_start:type==='create'?true:undefined,directory_id:type==='create'?(folder.value||dirs.value[0]?.id):d?.directory_id,route:type==='create'?'':(d?.network?.route||''), name:type==='edit'?d.name:'',resolution:type==='edit'?d.resolution:'720x1280'}
   modal.value = type
 }
 // Preserve tap, text and key order even when the on-device keyboard is starting.
@@ -240,6 +240,7 @@ async function input(data) {
 async function submit(type = modal.value) {
   if (busy.value || type==='secure') return
   const f = form.value
+  let creationNotice=''
   const changed = active.value?.mine && ['network','edit'].includes(type) && f.route!==(active.value?.network?.route||'')
   if (changed && !confirm(!f.route?'解除代理后设备将恢复直连，确认继续？':active.value.network.route?'切换会中断当前网络连接，确认继续？':'首次绑定将重建设备容器并保留应用数据，运行中的设备会重启。确认继续？')) return
   busy.value = true
@@ -256,17 +257,20 @@ async function submit(type = modal.value) {
       if (changed) await api(target+'/proxy','PUT',{route:f.route})
     } else if (type==='create' || type==='edit') {
       const res = await api(type==='create'?'devices':target,type==='create'?'POST':'PATCH',
-        { name:f.name.trim(),resolution:f.resolution,route:f.route,directory_id:f.directory_id })
+        { name:f.name.trim(),auto_start:f.auto_start,resolution:f.resolution,route:f.route,directory_id:f.directory_id })
       if (changed) await api(target+'/proxy','PUT',{route:f.route})
       query.value=''
       if(folder.value) folder.value=f.directory_id
-      if (type==='create') selected.value=res.id
+      if (type==='create') {
+        selected.value=res.id
+        if (res.started===false) creationNotice='设备已创建，保持关机'+(res.reason?'。'+res.reason:'')
+      }
     } else if (type==='delete') {
       await api(target,'DELETE')
     } else await api(target+'/'+type,'POST')
     modal.value=''
     form.value={}
-    notify(({camera:'设备正在重启，启动后请再次点击共享摄像头',network:'网络配置已保存',create:'设备已创建，正在启动',edit:'设备信息已保存',delete:'设备已删除',password:'密码已修改',text:'文本已发送',start:'正在启动',stop:'设备已关机',restart:'正在重启'})[type])
+    notify(creationNotice || ({camera:'设备正在重启，启动后请再次点击共享摄像头',network:'网络配置已保存',create:'设备已创建，正在启动',edit:'设备信息已保存',delete:'设备已删除',password:'密码已修改',text:'文本已发送',start:'正在启动',stop:'设备已关机',restart:'正在重启'})[type])
   } catch (e) {
     if (e.message.startsWith('设备已保存')) { modal.value='';query.value='' }
     if (modal.value) error.value=e.message
@@ -339,7 +343,7 @@ async function submit(type = modal.value) {
     </header>
     <div v-if="offline" class="warn">{{offline}}<button @click="refresh">重试</button></div>
     <Wall v-if="managing==='wall'" :devices="devices" :dirs="dirs" :host="host" @notify="notify" @refresh="refresh" @expand="expandDevice" @dialog="wallDialog"/>
-    <Admin v-else-if="managing==='admin' && session.role==='admin'" @notify="notify" @updated="refresh"/>
+    <Admin :host="host" v-else-if="managing==='admin' && session.role==='admin'" @notify="notify" @updated="refresh"/>
     <Proxies v-else-if="managing==='proxy'" :catalog="catalog" :devices="devices" @load="loadCatalog" @notify="notify" @devices="showDevices()" @openDevice="showDevices"/>
     <main v-else class="workspace">
       <div v-if="phone&&!expanded" class="phone-head">
@@ -368,7 +372,7 @@ async function submit(type = modal.value) {
           <p v-if="!list.length">{{query?'未找到匹配设备':host?'暂无设备':'正在获取设备…'}}</p>
         </div>
         <div class="host" v-if="host"><div class="row"><span><Server/>主机资源</span><span>{{host.active}} / {{host.limit}} 台运行</span></div>
-          <div class="meter"><i :style="{width:100*host.active/host.limit+'%'}"></i></div>
+          <div class="meter"><i :style="{width:Math.min(100,100*host.active/Math.max(1,host.limit))+'%'}"></i></div>
           <small>可用内存 {{(host.memory/1024).toFixed(1)}} GB <span v-if="maxRunning">个人上限 {{maxRunning}} 台</span></small>
         </div>
         <div v-if="phone" class="drawer-links">
@@ -475,7 +479,11 @@ async function submit(type = modal.value) {
             <option v-for="r in ['540x960','720x1280','1080x1920']" :key="r" :value="r">{{r.replace('x',' × ')}}</option>
           </select></label>
           <p v-if="modal==='edit'">修改分辨率前请先关机，设备数据会保留。</p>
-          <p v-else>Android 13 · 已集成 Google Play 服务。创建后自动启动。</p>
+          <template v-else>
+            <label class="tick auto-start"><input type="checkbox" v-model="form.auto_start">创建后尝试开机</label>
+            <p v-if="form.auto_start && host && host.active>=host.limit">主机运行名额已满，设备将保存为关机状态。</p>
+            <p v-else>Android 13 · 已集成 Google Play 服务。{{form.auto_start?'达到配额或内存不足时仅创建。':'稍后可手动开机。'}}</p>
+          </template>
         </template>
         <template v-else-if="modal==='network'">
           <p>{{active?.name}} · 当前{{routeName}}<br>{{active?.network?.message}}</p>
@@ -510,7 +518,7 @@ async function submit(type = modal.value) {
         <p v-if="error" class="error">{{error}}</p>
         <div class="footer" v-if="modal!=='secure'"><button type="button" class="outline" :disabled="busy" @click="modal=''">取消</button>
           <button :class="['primary',{destructive:modal==='delete'}]" :disabled="busy"><LoaderCircle v-if="busy" class="spin"/><Check v-else/>
-          {{modal==='camera'?'重启并启用':modal==='create'?'创建并启动':modal==='delete'?'确认删除':'确定'}}</button></div>
+          {{modal==='camera'?'重启并启用':modal==='create'?(form.auto_start?'创建设备':'仅创建'):modal==='delete'?'确认删除':'确定'}}</button></div>
       </form>
     </div>
     <div class="toast" role="status" v-if="toast"><AlertCircle v-if="toast.includes('失败')"/><CheckCircle2 v-else/>{{toast}}</div>

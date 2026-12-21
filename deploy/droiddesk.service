@@ -9,6 +9,8 @@ Group=www
 SupplementaryGroups=docker
 RuntimeDirectory=droiddesk
 RuntimeDirectoryMode=0750
+StateDirectory=droiddesk-resources
+StateDirectoryMode=0700
 Environment=MAX_RUNNING=2
 ExecStart=/usr/bin/python3 -I -B /opt/droiddesk/desk.py
 Restart=on-failure

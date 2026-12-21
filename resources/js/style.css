@@ -440,3 +440,9 @@ td .reason{display:block;color:#af4242;white-space:normal;line-height:1.5;min-wi
 .handset .wall .batch>span{margin-left:auto}
 .handset .wall .batch>small:not(:empty){flex-basis:100%}
 .handset .phone-dock button:disabled{cursor:default}
+.dialog .auto-start{margin-top:18px}
+@media(max-width:600px){
+  .admin .segments{flex:1 0 100%}
+  .admin .segments button{min-height:42px}
+  .admin .proxy-tabs .search{order:0;flex:1;min-width:0}
+}

@@ -6,6 +6,7 @@ const browser=await chromium.launch({args:['--disable-dev-shm-usage','--disable-
 try{
 const p=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:844}})
 const errors=[],events=[]
+let limits={max_running:2,cpus:3,memory_mib:2400,min_available_mib:1100}
 p.on('pageerror',e=>errors.push(e.message))
 p.setDefaultTimeout(7000)
 const image=Buffer.from(await p.evaluate(()=>{
@@ -18,7 +19,16 @@ await p.route('http://desk.test/**',r=>{
  const req=r.request(),url=new URL(req.url()),path=url.pathname
  if(!path.startsWith('/api/')) return r.fulfill({path:process.cwd()+'/public'+(path==='/'?'/index.html':path)})
  if(path==='/api/session') return r.fulfill({json:{name:'admin',id:1,role:'admin',site:'DroidDesk'}})
- if(path==='/api/devices')return r.fulfill({json:{devices:list,host:{limit:2,streams:4,active:2,memory:3000},directories:[{name:'默认目录',id:1}]}})
+ if(path==='/api/admin/resources'){
+   if(req.method()==='PUT')limits=req.postDataJSON()
+   return r.fulfill({json:{limits,cores:4,total_mib:7945,memory:3000,active:2}})
+ }
+ if(path.startsWith('/api/admin/'))return r.fulfill({json:{users:[],directories:[],logs:[]}})
+ if(path==='/api/devices' && req.method()==='POST'){
+   events.push([path,req.postData()])
+   return r.fulfill({status:201,json:{id:'test1',started:false,reason:req.postDataJSON().auto_start?'已达主机同时运行上限':''}})
+ }
+ if(path==='/api/devices')return r.fulfill({json:{devices:list,host:{limit:limits.max_running,streams:4,active:2,memory:3000},directories:[{name:'默认目录',id:1}]}})
  if(path==='/api/proxies')return r.fulfill({json:{proxies:[],pools:[],logs:[]}})
  if(path.endsWith('/stream'))return r.fulfill({body:Buffer.concat([size,image])})
  events.push([path,req.postData()]);return r.fulfill({json:{ok:true}})
@@ -53,7 +63,7 @@ const dialog=p.locator('form.dialog')
 for(const scheme of ['light','dark']){
  await p.emulateMedia({colorScheme:scheme})
  await p.locator('aside').getByRole('button',{name:'添加设备'}).tap()
- await dialog.locator('input').fill('测试设备 01')
+ await dialog.getByLabel('设备名称').fill('测试设备 01')
  const ratios=await dialog.evaluate(form=>{
    const luminance=rgb=>{
      const channels=rgb.match(/\d+/g).slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
@@ -73,6 +83,14 @@ for(const scheme of ['light','dark']){
  await btn('取消').tap()
  await btn('切换设备').tap()
 }
+await btn('添加设备').tap()
+assert(await dialog.getByText(/主机运行名额已满/).isVisible())
+await dialog.getByLabel('设备名称').fill('离线设备')
+await dialog.getByLabel('创建后尝试开机').uncheck()
+await btn('仅创建').tap()
+await p.getByText('设备已创建，保持关机',{exact:true}).waitFor()
+assert(events.some(([path,body])=>path==='/api/devices' && JSON.parse(body).auto_start===false))
+await btn('切换设备').tap()
 await p.locator('aside .device').last().tap()
 await btn('全屏').tap();await btn('退出全屏').tap()
 await btn('多屏控制').tap()
@@ -123,6 +141,29 @@ assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
 await btn('取消').tap()
 await btn('打开导航').tap()
 await p.locator('header.sidebar').waitFor()
+await btn('系统管理').tap()
+await btn('主机资源').tap()
+const count=p.getByLabel('同时运行上限',{exact:true})
+await count.waitFor()
+assert.equal(await count.inputValue(),'2')
+for(const width of [320,390,1280]){
+ await p.setViewportSize({width,height:820})
+ await p.waitForTimeout(200)
+ assert(await p.locator('.proxy-table').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth===innerWidth))
+}
+await count.fill('3')
+await btn('撤销修改').click()
+assert.equal(await count.inputValue(),'2')
+await count.fill('3')
+await btn('保存设置').click()
+await p.getByText('主机资源设置已保存').waitFor()
+assert.deepEqual(limits,{max_running:3,cpus:3,memory_mib:2400,min_available_mib:1100})
+await btn('操作日志').click()
+await btn('主机资源').click()
+assert.equal(await count.inputValue(),'3')
+await p.setViewportSize({width:390,height:844})
+await btn('打开导航').tap()
 await btn('设备管理').tap()
 await p.waitForSelector('.phone-head')
 assert.deepEqual(errors,[])

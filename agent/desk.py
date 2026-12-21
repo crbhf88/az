@@ -32,7 +32,10 @@ KEYS = {'home': '3', 'back': '4', 'recent': '187', 'enter': '66',
         'lineEnd':'123', 'pageUp':'92', 'pageDown':'93', 'power': '26', 'wake': '224', 'volumeUp': '24', 'volumeDown': '25'}
 MUTEX = threading.Lock()
 STREAMS = threading.BoundedSemaphore(4)
-LIMIT = int(os.environ.get('MAX_RUNNING', '2'))
+LIMIT_FILE = Path('/var/lib/droiddesk-resources/limits.json')
+CORES = len(os.sched_getaffinity(0))
+DEFAULTS = {'max_running': int(os.environ.get('MAX_RUNNING', '2')),
+            'cpus': min(3, CORES), 'memory_mib': 2400, 'min_available_mib': 1100}
 
 
 class Problem(RuntimeError):
@@ -62,13 +65,66 @@ def memory_mb():
     return int(re.search(r'MemAvailable:\s+(\d+)', Path('/proc/meminfo').read_text())[1]) // 1024
 
 
+def total_mb():
+    return int(re.search(r'MemTotal:\s+(\d+)', Path('/proc/meminfo').read_text())[1]) // 1024
+
+
+def validate_limits(values):
+    total = total_mb()
+    bounds = {'max_running': (1, 100), 'cpus': (1, CORES),
+              'memory_mib': (1024, total), 'min_available_mib': (512, total)}
+    if not isinstance(values, dict) or values.keys() != bounds.keys():
+        raise ValueError
+    for k, (low, high) in bounds.items():
+        if type(values[k]) is not int or not low <= values[k] <= high:
+            raise Problem(f'资源设置超出范围，请输入 {low} 到 {high} 之间的整数')
+    return values
+
+
+def limits():
+    try:
+        return validate_limits(json.loads(LIMIT_FILE.read_text()))
+    except FileNotFoundError:
+        return DEFAULTS
+    except (ValueError, Problem) as exc:
+        raise Problem('主机配置无效，请管理员重新保存资源设置') from exc
+
+
+def resources(*, values=None):
+    with MUTEX:
+        active = list(containers().values()).count('running')
+        if values is not None:
+            validate_limits(values)
+            tmp = LIMIT_FILE.with_suffix('.tmp')
+            tmp.write_text(json.dumps(values))
+            tmp.replace(LIMIT_FILE)
+        warning = ''
+        try:
+            current = limits()
+        except Problem as exc:
+            current, warning = DEFAULTS, str(exc)
+        return {'limits': current, 'warning': warning, 'active': active, 'cores': CORES,
+                'memory': memory_mb(), 'total_mib': total_mb()}
+
+
+def update_stopped(name, config):
+    # Keep the container and /data intact. Never lower the limit of a live process.
+    current = docker('inspect', '-f', '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}', name)
+    memory, cpus = config['memory_mib'], config['cpus']
+    if current != f'{memory * 1024**2} {cpus * 10**9}':
+        docker('update', '--memory', f'{memory}m', '--memory-swap', f'{memory * 2}m',
+               '--cpus', str(cpus), name)
+
+
 def provision(name, profile, isolated=False):
+    config = limits()
     dpi = PROFILES[profile]
     w, h = profile.split('x')
     volume = name + '-data'
     docker('volume', 'create', '--label', LABEL, volume)
     docker('create', '--name', name, '--label', LABEL, '--privileged',
-           '--network', 'container:'+name+'-ns' if isolated else 'droiddesk', '--memory', '2400m', '--cpus', '3',
+           '--network', 'container:'+name+'-ns' if isolated else 'droiddesk', '--memory', str(config['memory_mib'])+'m',
+           '--cpus', str(config['cpus']),
            '--mount', f'type=volume,source={volume},target=/data,volume-nocopy',
            IMAGE, 'androidboot.use_memfd=1', 'androidboot.redroid_gpu_mode=guest',
            f'androidboot.redroid_width={w}', f'androidboot.redroid_height={h}',
@@ -132,9 +188,17 @@ def lifecycle(action, name, profile, isolated=False):
             return {'ok':True}
         if action not in ('start','restart','create','bind'):
             raise ValueError
-        if not running and action != 'bind' and (
-            list(states.values()).count('running') >= LIMIT or memory_mb() < 1100):
-            raise Problem('可用内存不足或已达运行上限，请先关闭其他设备')
+        if not running and action != 'bind':
+            config = limits()
+            reason = None
+            if list(states.values()).count('running') >= config['max_running']:
+                reason = f"已达主机同时运行上限（{config['max_running']} 台）"
+            elif memory_mb() < config['min_available_mib']:
+                reason = f"主机可用内存低于开机门槛（{config['min_available_mib']} MiB）"
+            if reason:
+                if action == 'create':
+                    return {'ok': True, 'running': False, 'reason': reason}
+                raise Problem(reason + '，请先关闭其他设备或调整主机资源设置')
         # A stopped isolated device has no helper containers. Its volume is retained.
         if state and (isolated_container(name) != isolated or (isolated and not running)):
             if running:
@@ -149,6 +213,8 @@ def lifecycle(action, name, profile, isolated=False):
             network.setup(name)
         if not state:
             provision(name,profile,isolated)
+        elif not running:
+            update_stopped(name, config)
         if not state or not running:
             docker('start',name)
         elif action == 'restart':
@@ -191,11 +257,15 @@ def overview(ids):
     if not isinstance(ids, list) or len(ids) > 100:
         raise ValueError
     states = containers()
+    try:
+        limit = limits()['max_running']
+    except Problem:
+        limit = 0  # Allow listing and stopping while new starts are blocked.
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         jobs = {uid: pool.submit(status, name, states.get(name))
                 for uid in ids for name in [device_name(uid)]}
         return {'states': {uid: job.result() for uid, job in jobs.items()},
-                'memory': memory_mb(), 'limit': LIMIT, 'streams': 4,
+                'memory': memory_mb(), 'limit': limit, 'streams': 4,
                 'active': list(states.values()).count('running')}
 
 
@@ -268,6 +338,12 @@ class Handler(BaseHTTPRequestHandler):
                 result = {'agent':True,'docker':True,'binder':any(
                     line.split()[-1:] == ['binder'] for line in Path('/proc/filesystems').read_text().splitlines()),
                           'android':IMAGE in images,'gateway':network.IMAGE in images}
+            elif action == 'resource-get':
+                result = resources()
+            elif action == 'resource-set':
+                if not isinstance(data['limits'], dict):
+                    raise ValueError
+                result = resources(values=data['limits'])
             elif action == 'list':
                 result = overview(data['ids'])
             elif action == 'input':

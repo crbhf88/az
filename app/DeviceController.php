@@ -36,38 +36,41 @@ final class DeviceController {
             'host'=>$info,'directories'=>Access::directories($user)->get(),'max_running'=>$user->isAdmin()?null:$user->max_running];
     }
 
-    private function capacity(User $owner, ?string $current=null): void {
-        if ($owner->isAdmin()) return;
+    private function hasCapacity(User $owner, ?string $current=null): bool {
+        if ($owner->isAdmin()) return true;
         $ids=$owner->devices()->pluck('id')->all();
         $states=Agent::call('list',null,['ids'=>$ids])['states'];
         $running=fn($s)=>in_array($s['state'],['running','booting'],true);
-        if ($current && isset($states[$current]) && $running($states[$current])) return;
-        abort_if(count(array_filter($states,$running)) >= $owner->max_running,409,'已达该账号的运行配额，请先关机或调整配额');
+        if ($current && isset($states[$current]) && $running($states[$current])) return true;
+        return count(array_filter($states,$running)) < $owner->max_running;
     }
 
     public function create(Request $r) {
         $owner=$r->user();
         return $this->locked('user-'.$owner->id,function() use($r,$owner) {
             abort_if($owner->devices()->count()>=100,409,'设备数量已达上限');
-            $r->validate(['route'=>'nullable|string|max:40']);
+            $r->validate(['route'=>'nullable|string|max:40','auto_start'=>'sometimes|boolean']);
             $values=$this->values($r);
             $selection=DeviceNetwork::selection($owner->id,$r->input('route'));
-            $this->capacity($owner);
+            $auto=$r->boolean('auto_start',true);
+            $start=$auto && $this->hasCapacity($owner);
             $device=DB::transaction(function() use($owner,$values,$selection) {
                 $values['directory_id']=Access::destination($owner,$values['directory_id']??null);
                 $d=$owner->devices()->create($values);
                 DeviceNetwork::bind($d,$selection,true);
+                if ($selection) DeviceNetwork::stopped($d);
                 Access::log($owner,'创建设备',$d->name.' · '.$d->id);
                 return $d;
             });
             try {
-                Agent::call('create',$device,['isolated'=>!!$selection]);
-                if ($selection) DeviceNetwork::update($device,['next_check'=>0]);
+                $result=$start ? Agent::call('create',$device,['isolated'=>!!$selection]) :
+                    ['running'=>false,'reason'=>$auto?'已达该账号的运行配额':''];
+                if ($selection && $result['running']) DeviceNetwork::update($device,['status'=>'pending','next_check'=>0]);
             } catch (HttpException $e) {
                 Access::log($owner,'启动设备',$device->id,'失败');
                 abort($e->getStatusCode(), '设备已保存，启动失败。'.$e->getMessage());
             }
-            return response()->json($device,201);
+            return response()->json($device->toArray()+['started'=>$result['running'],'reason'=>$result['reason']??''],201);
         });
     }
 
@@ -107,7 +110,7 @@ final class DeviceController {
                 } else {
                     if (in_array($action,['start','restart'],true)) {
                         $this->locked('user-'.$device->user_id,function() use($device,$action,$options) {
-                            $this->capacity($device->owner,$device->id);
+                            abort_unless($this->hasCapacity($device->owner,$device->id),409,'已达该账号的运行配额，请先关机或调整配额');
                             Agent::call($action,$device,$options);
                         });
                     } else Agent::call($action,$device,$options);

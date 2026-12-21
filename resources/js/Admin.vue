@@ -1,11 +1,13 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { Plus, Users, Folder, Trash2, Pencil, RefreshCw, Search, X, ClipboardList, KeyRound } from 'lucide-vue-next'
+import HostSettings from './HostSettings.vue'
+import { Plus, Server, Users, Folder, Trash2, Pencil, RefreshCw, Search, X, ClipboardList, KeyRound } from 'lucide-vue-next'
 import { api, session } from './api.js'
+defineProps({host:Object})
 const emit=defineEmits(['notify','updated'])
 const users=ref([]), dirs=ref([]), logs=ref([]), tab=ref('users'), query=ref(''), editor=ref(''), f=ref({}), busy=ref(false), error=ref('')
 const titles={user:'创建账号',edit:'修改账号',password:'重置密码',dir:'新建一级目录',rename:'重命名目录',members:'分配用户',remove:'删除目录'}
-const tabs=[['users','用户管理',Users],['dirs','目录管理',Folder],['logs','操作日志',ClipboardList]]
+const tabs=[['users','用户管理',Users],['dirs','目录管理',Folder],['resources','主机资源',Server],['logs','操作日志',ClipboardList]]
 const rows=computed(()=>({users:users.value,dirs:dirs.value,logs:logs.value})[tab.value].filter(x=>
   [x.name,x.action,x.target,x.actor].some(v=>v?.toLowerCase().includes(query.value.toLowerCase()))))
 async function load(){
@@ -47,18 +49,19 @@ onMounted(load)
 <template>
   <main class="proxy-page admin">
     <div class="proxy-title">
-      <div><h1>系统管理</h1><p>管理账号、一级目录和设备访问权限</p></div>
-      <button v-if="tab!=='logs'" class="primary" @click="open(tab==='users'?'user':'dir')"><Plus/>{{tab==='users'?'创建账号':'新建一级目录'}}</button>
+      <div><h1>系统管理</h1><p>管理账号、一级目录、主机资源和访问权限</p></div>
+      <button v-if="tab==='users'||tab==='dirs'" class="primary" @click="open(tab==='users'?'user':'dir')"><Plus/>{{tab==='users'?'创建账号':'新建一级目录'}}</button>
     </div>
     <section class="proxy-table">
       <div class="proxy-tabs">
         <div class="segments">
           <button v-for="[id,name,icon] in tabs" :key="id" :class="{chosen:tab===id}" @click="tab=id;query=''"><component :is="icon"/>{{name}}</button>
         </div>
-        <div class="field search"><Search/><input type="search" v-model.trim="query" placeholder="搜索当前列表"></div>
-        <button class="icon" @click="load" title="刷新"><RefreshCw/></button>
+        <div v-if="tab!=='resources'" class="field search"><Search/><input type="search" v-model.trim="query" placeholder="搜索当前列表"></div>
+        <button v-if="tab!=='resources'" class="icon" @click="load" title="刷新"><RefreshCw/></button>
       </div>
-      <div class="table-scroll">
+      <HostSettings v-if="tab==='resources'" :host="host" @notify="emit('notify',$event)" @updated="load();emit('updated')"/>
+      <div v-else class="table-scroll">
         <table v-if="tab==='users'"><thead><tr><th>账号</th><th>角色</th><th>授权目录</th><th>设备数</th><th>运行上限</th><th>状态</th><th>操作</th></tr></thead>
           <tbody><tr v-for="u in rows" :key="u.id">
             <td><strong>{{u.name}}</strong> {{u.id===session.id?'（我）':''}}</td>
