@@ -3,7 +3,7 @@
 set -euo pipefail
 apk=${1:?Usage: verify-gmail.sh /path/to/gmail.apk}
 cd "$(dirname "$0")/.."
-expected=$(sed -n "s/^DIGEST = '\([a-f0-9]\{64\}\)'/\1/p" agent/gmail.py)
+expected=$(sed -n "s/^GMAIL_DIGEST = '\([a-f0-9]\{64\}\)'/\1/p" agent/preinstall.py)
 [[ -n $expected && $(sha256sum -- "$apk" | cut -d' ' -f1) = "$expected" ]]
 info=$(aapt dump badging "$apk")
 grep -q "^package: name='com.google.android.gm' " <<<"$info"

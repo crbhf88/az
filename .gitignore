@@ -22,6 +22,9 @@ auth.json
 .npmrc
 .DS_Store
 
-/gmail*.apk
+*.apk
+!agent/keyboard.apk
+*.apkm
+*.apks
 *.xapk
 /agent/apps/

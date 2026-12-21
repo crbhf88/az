@@ -8,7 +8,7 @@ install -D -m 0644 agent/desk.py /opt/droiddesk/desk.py
 install -m 0644 agent/network.py /opt/droiddesk/network.py
 install -m 0644 agent/keyboard.py agent/keyboard.apk /opt/droiddesk/
 install -m 0644 agent/camera.py /opt/droiddesk/
-install -m 0644 agent/gmail.py /opt/droiddesk/
+install -m 0644 agent/preinstall.py /opt/droiddesk/
 install -d -m 0750 -o root -g www /opt/droiddesk/apps
 docker build -t gg-redroid:13-gms-camera agent/camera
 install -m 0644 deploy/droiddesk.service /etc/systemd/system/

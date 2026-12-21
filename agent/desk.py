@@ -16,11 +16,11 @@ from pathlib import Path
 from PIL import Image
 
 if __package__:
-    from . import network, keyboard, camera, gmail
+    from . import network, keyboard, camera, preinstall
 else:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import network, keyboard, camera, gmail
+    import network, keyboard, camera, preinstall
 
 SOCKET = '/run/droiddesk/agent.sock'
 IMAGE = 'gg-redroid:13-gms-camera'
@@ -184,7 +184,7 @@ def status(name, state):
     required = {'package:com.google.android.gms', 'package:com.google.android.gsf',
                 'package:com.android.vending'}
     return {'state': 'running', 'gms': required.issubset(packages),
-            'gmail': 'disabled' if 'gmail-disabled' in packages else gmail.status(name, 'package:'+gmail.PACKAGE in packages), 'camera': 'running' in packages}
+            'gmail': 'disabled' if 'gmail-disabled' in packages else preinstall.status(name, 'package:'+preinstall.GMAIL.package in packages), 'camera': 'running' in packages}
 
 
 def overview(ids):
@@ -279,9 +279,9 @@ class Handler(BaseHTTPRequestHandler):
                 result = camera.handle(name,data)
             elif action in ('gmail-install','gmail-open'):
                 name = device_name(data['id'])
-                if containers().get(name) != 'running' or not gmail.available(name):
+                if containers().get(name) != 'running' or not preinstall.available(name):
                     raise Problem('设备尚未启动完成')
-                result=gmail.handle(name, action)
+                result=preinstall.handle_gmail(name, action)
             elif action == 'proxy-fetch':
                 result = network.fetch(data['source'])
             elif action == 'proxy-test':
@@ -292,11 +292,11 @@ class Handler(BaseHTTPRequestHandler):
                 name = device_name(data['id'])
                 result = lifecycle(action, name, data['resolution'],data.get('isolated') is True)
                 if result.get('running'):
-                    gmail.schedule(name)
+                    preinstall.schedule_defaults(name)
             self.reply(result)
         except (KeyError, ValueError, TypeError):
             self.reply({'message': '操作参数无效'}, 422)
-        except (Problem, network.NetworkError, keyboard.InputError, camera.CameraError, gmail.GmailError) as exc:
+        except (Problem, network.NetworkError, keyboard.InputError, camera.CameraError, preinstall.AppError) as exc:
             self.reply({'message': str(exc)}, 409)
         except (sp.SubprocessError, OSError):
             self.reply({'message': '容器服务响应超时，请刷新设备列表'}, 503)
@@ -344,5 +344,5 @@ if __name__ == '__main__':
     Path(SOCKET).unlink(missing_ok=True)
     with socketserver.ThreadingUnixStreamServer(SOCKET, Handler) as server:
         os.chmod(SOCKET, 0o660)
-        threading.Thread(target=gmail.startup, args=(containers,), daemon=True).start()
+        threading.Thread(target=preinstall.startup, args=(containers,), daemon=True).start()
         server.serve_forever()

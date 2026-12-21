@@ -16,7 +16,13 @@ DroidDesk 是基于 reDroid、Laravel、Vue 和 Python 的安卓模拟器管理�
 
 点安卓输入框后可直接用安卓键盘。要用手机本机输入法，点控制栏的键盘图标，支持中文、粘贴、回车和退格。更多工具里可以共享摄像头、切换镜头、打开 Gmail、截图、设置代理及管理设备。共享时更多工具旁会出现红点。
 
-## Gmail 预装
+## 默认应用
+
+两台已配置的主机在新设备首次开机时会后台安装 Gmail、Claude 和 ChatGPT。安装期间可以继续使用模拟器。每个应用有独立安装标记，单个应用安装失败不影响其余应用，用户卸载后不会在开机时强制重装。控制服务启动时也会处理已运行的设备。应用安装完成后，Launcher3 会在主屏空位添加图标，不移动其他图标或小组件。桌面已满时可以从应用列表打开。不会代用户登录。
+
+安装包仅在各主机的 /opt/droiddesk/apps 下保存。Git 仓库不分发安装包，新服务器需单独配置这些文件。缺失的应用会跳过，已经安装的应用不会被覆盖。升级时需先验证官方签名和 Android 13 兼容性，再更新 agent/preinstall.py 内的摘要并重新部署控制服务。
+
+### Gmail
 
 Gmail 为可选的私有部署资源。仓库不包含 APK。此版使用 Google 签名的 Gmail 2026.12.07.1044564123.Release（版本号 66261326）通用单包，要求含 x86_64 原生库。使用有权安装的原版包，构建机需要 aapt、apksigner 和 sha256sum。在项目根目录运行以下命令。若分开发行，在构建机验证后通过 SSH 复制，接收端核对同一摘要再安装。
 
@@ -28,9 +34,27 @@ sudo install -o root -g www -m 0640 "$apk" /opt/droiddesk/apps/gmail.apk &&
 sudo systemctl restart droiddesk
 ```
 
-每次安装前都会核对固定的 SHA-256。更新安装包需验证新版本适配和 Google 签名，更新 agent/gmail.py 内的摘要并重新部署控制服务。不要把 APK、签名密钥、数据库密码或登录信息放进仓库。
+每次安装前都会核对固定的 SHA-256。卸载 Gmail 后可在「更多工具」中手动补装。
 
-控制服务启动时处理运行中的设备，新设备在首次启动完成后自动安装。首次安装和手动补装后，控制服务通过 Android Launcher3 在主屏空位添加 Gmail 图标，保留已有图标和小组件。主屏已满或桌面不兼容时，可从应用列表或网页工具栏打开 Gmail。安装标记保存在各设备的独立数据卷。不会自动登录 Google 账号或覆盖已有 Gmail。卸载后可在「更多工具」手动补装。安装失败不影响安卓启动，检查安装包和存储空间后可重试。未配置安装包时现有 Gmail 仍可打开。
+### Claude 和 ChatGPT
+
+当前锁定 [Claude](https://play.google.com/store/apps/details?id=com.anthropic.claude) 1.261218.19 和 [ChatGPT](https://play.google.com/store/apps/details?id=com.openai.chatgpt) 1.2026.342。每个应用使用原始签名的主包、ARM64、中文和 xxhdpi 分包，适用于本项目支持 ARM64 转译的 Android 13 镜像。签名指纹可与 [Anthropic](https://claude.ai/.well-known/assetlinks.json) 和 [OpenAI](https://chatgpt.com/.well-known/assetlinks.json) 的 Android App Links 声明核对。
+
+在构建机准备私有目录，分别在 claude/ 和 chatgpt/ 下放置 base.apk、config.arm64_v8a.apk、config.xxhdpi.apk、config.zh.apk。只重命名主包文件，不修改 APK 内容。在项目根目录验证每一个分包后再部署。下面的命令适用于构建机和部署机位于同一主机的情况，跨主机时请通过 SSH 安全传输已验证的这八个文件。
+
+```bash
+set -e
+src=/path/to/private/apps
+python3 -B deploy/verify-splits.py "$src"
+for app in claude chatgpt; do
+    dst="/opt/droiddesk/apps/$app"
+    sudo install -d -o root -g www -m 0750 "$dst"
+    sudo install -o root -g www -m 0640 "$src/$app"/{base,config.arm64_v8a,config.xxhdpi,config.zh}.apk "$dst/"
+done
+sudo systemctl restart droiddesk
+```
+
+安装程序逐个核对摘要并在同一个 Android 安装会话中提交该应用的全部分包。应用登录及服务可用性仍取决于设备兼容性、网络和应用提供商的要求。
 
 ## 多屏控制
 
