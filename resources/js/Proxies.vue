@@ -11,6 +11,16 @@ const labels={static:'固定代理',gateway:'动态网关',api:'API 提取'}
 const names={pending:'未检测',ready:'可用',failed:'检测失败'}
 const filtered=computed(()=>props.catalog.proxies.filter(p =>
   [p.name,p.protocol,p.host,p.exit_ip].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())))
+const sessionMinutes=computed(()=>{
+  const address=draft.value.provider?.url
+  if(!address) return 0
+  try {
+    const url=new URL(address)
+    const minutes=Number(url.searchParams.get('time'))
+    return url.hostname==='white.1024proxy.com' && url.pathname==='/white/api' &&
+      Number.isInteger(minutes) && minutes>=1 && minutes<=120 ? minutes : 0
+  } catch { return 0 }
+})
 let timer
 onMounted(()=>{emit('load'); timer=setInterval(()=>{if(!document.hidden && !busy.value) emit('load')},15000)})
 onUnmounted(()=>clearInterval(timer))
@@ -153,10 +163,11 @@ function submit() {
                 <label>请求方式<select v-model="draft.provider.method"><option>GET</option><option>POST</option></select></label>
                 <label>默认有效期（秒）<input type="number" min="15" max="604800" v-model.number="draft.provider.ttl" required></label>
               </div>
+              <small v-if="sessionMinutes">1024proxy 会话为 {{sessionMinutes}} 分钟。请在服务商白名单中添加部署本站的服务器出口 IP。<button v-if="draft.provider.ttl!==sessionMinutes*60" type="button" class="textlink" @click="draft.provider.ttl=sessionMinutes*60">将有效期设为 {{sessionMinutes*60}} 秒</button></small>
               <label>请求头（JSON，可选）<input v-model="draft.provider.headers" placeholder='{"Authorization":"Bearer …"}'></label>
               <label v-if="draft.provider.method==='POST'">请求正文<textarea rows="2" v-model="draft.provider.body" placeholder="按服务商要求填写参数"></textarea></label>
               <label>JSON 字段映射（可选）<textarea rows="2" v-model="draft.provider.mapping" placeholder='{"host":"data.0.ip","port":"data.0.port","ttl":"data.0.ttl"}'></textarea></label>
-              <small>纯文本自动取首行。JSON 支持 host、port、username、password、ttl 或 expires（秒级时间戳）。</small>
+              <small>文本取首行，JSON 自动识别首条 host 或 ip 和 port。自定义映射可指定 username、password、ttl 或 expires（秒级时间戳）。</small>
             </template>
           </template>
           <div class="two">

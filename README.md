@@ -173,7 +173,9 @@ DESK_URL=https://desk.example.com DESK_USER=test python3 tests/lifecycle.py
 
 批量导入每行一条，最多 200 条。支持 host:port、host:port:user:pass、http://user:pass@host:port 和 socks5://user:pass@host:port。URL 中的特殊字符请进行百分号编码。
 
-API 可返回单行文本或 JSON。示例响应为 `{"data":[{"ip":"proxy.example.com","port":1080,"ttl":300}]}`，对应字段映射为 `{"host":"data.0.ip","port":"data.0.port","ttl":"data.0.ttl"}`。可映射 username、password 和 expires（Unix 秒级时间戳）。无有效期时用默认 TTL。请求 URL、请求头值、正文可以用 {session} 和 {device}。提取测试会消耗一次服务商请求，测试出口和设备实际使用的出口可能不同。
+API 提取自动取文本首行，或读取 JSON 对象、数组、data/list 等常见结构中的第一条代理，支持 host 或 ip 搭配 port，以及字符串形式的 host:port。示例响应为 `{"data":[{"ip":"proxy.example.com","port":1080,"ttl":300}]}`，对应字段映射为 `{"host":"data.0.ip","port":"data.0.port","ttl":"data.0.ttl"}`。可映射 username、password 和 expires（Unix 秒级时间戳）。无有效期时用默认 TTL。请求 URL、请求头值、正文可以用 {session} 和 {device}。提取测试会消耗一次服务商请求，测试出口和设备实际使用的出口可能不同。
+
+使用 1024proxy 白名单 API 时，请先将部署本站的服务器公网出口 IPv4 添加到服务商白名单。浏览器、模拟器和服务器可能使用不同的出口。选择「添加代理 → API 提取」，粘贴完整链接，使用 GET，建议每次取 1 条。time=10 表示 10 分钟，可点「将有效期设为 600 秒」。白名单模式通常不填代理账号密码，账密模式请单独配置动态网关。收到 “not added to whitelist” 时，先按页面提示添加服务商看到的服务器出口，再点「提取测试」。
 
 - 服务商 API 限制公网 IPv4 和端口 80、443、8080、8443，不跟随跳转。检测先用 api.ipify.org，若站点不可用则通过同一代理尝试 checkip.amazonaws.com，网关使用经代理的 Cloudflare DoH。宿主机遇到本地 198.18.0.0/15 映射时用 Google DoH 查询代理或服务商的公网地址。
 - 已绑定设备只接入自己的网络空间，不连接宿主机直连网桥。独立网关通过 veth、nftables、sing-box TUN 转发。IPv6 外网和 HTTP 不支持的 UDP 被阻断。SOCKS5 可按需勾选 UDP，需上游接受 UDP ASSOCIATE 且中继与代理同 IP。握手成功不能保证具体游戏或语音服务可用。

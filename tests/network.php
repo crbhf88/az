@@ -32,6 +32,34 @@ foreach ([$proxy,$static] as $line) DB::table('proxy_pool_members')->insert(['po
 verify(!str_contains(DB::table('proxy_providers')->value('config'),'secret'),'provider encryption');
 verify(Source::parse('http://someone:p%40ss@proxy.example:3456','socks5')['password']==='p@ss','encoded credentials');
 verify(Source::extract('proxy.example:1234:user:pass',$provider,$defaults)[0]['port']===1234,'plain text response');
+$auto=['mapping'=>[],'ttl'=>600];
+foreach ([
+    '{"data":[{"ip":"proxy.example","port":"1234"}]}',
+    '{"data":{"list":["proxy.example:1234"]}}',
+    '["proxy.example:1234"]',
+    '{"host":"proxy.example","port":1234}',
+    '{"ip":"proxy.example:1234"}',
+    "\xEF\xBB\xBFproxy.example:1234\r\nsecond.example:5678",
+] as $sample) {
+    [$address,$expires]=Source::extract($sample,$auto,$defaults);
+    verify($address['host']==='proxy.example' && $address['port']===1234 &&
+        $address['username']===$defaults['username'] && $address['udp'] && abs($expires-time()-600)<=1,'API first proxy, defaults and lease');
+}
+foreach ([
+    "8.8.8.8 not added to whitelist\r\n"=>'8.8.8.8',
+    '{"msg":"8.8.8.8 not added to whitelist","data":[]}'=>'白名单',
+    'secret not in the whitelist'=>'白名单',
+    'secret error'=>'提取 API',
+    '{"error":"secret","data":[]}'=>'提取 API',
+] as $sample=>$hint) {
+    try {
+        Source::extract($sample,$auto,$defaults);
+        throw new RuntimeException('invalid API response accepted');
+    } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+        verify($e->getStatusCode()===422 && str_contains($e->getMessage(),$hint) &&
+            !str_contains($e->getMessage(),'secret') && !str_contains($e->getMessage(),'每行填写'),'API diagnostic without credentials');
+    }
+}
 $fetches=0;
 $active=null;
 $dead=false;

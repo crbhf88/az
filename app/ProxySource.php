@@ -60,26 +60,64 @@ final class ProxySource {
         return $data;
     }
 
+    private static function checkProviderMessage(mixed $message): void {
+        if (!is_string($message)) return;
+        // Never log the provider body. It can contain API keys or proxy credentials.
+        if (preg_match('/^\s*([\d.]+)\s+not added to whitelist\s*$/iD',$message,$m)
+            && filter_var($m[1],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4|FILTER_FLAG_GLOBAL_RANGE)) {
+            abort(422,"服务商提示 IP {$m[1]} 未加入白名单，请核对服务器公网出口后添加并重试");
+        }
+        if (preg_match('/not (?:added to|in|on) (?:the )?white\s*list|不在白名单|未加入白名单/iu',$message))
+            abort(422,'服务商拒绝提取，请检查服务器出口 IP 是否已加入服务商白名单');
+    }
+
+    private static function firstRecord(array $response): mixed {
+        $row=$response;
+        for ($depth=0; $depth<4 && is_array($row); $depth++) {
+            if (isset($row['host']) || isset($row['ip'])) break;
+            $row=$row[0]??$row['data']??$row['list']??$row['proxies']??$row['result']??$row['ips']??$row['proxy']??null;
+        }
+        return $row;
+    }
+
     public static function extract(string $raw,array $provider,array $defaults): array {
+        $raw=trim(preg_replace('/^\xEF\xBB\xBF/','',$raw));
         $decoded=json_decode($raw,true);
         $ttl=(int)$provider['ttl'];
+        $mapped=[];
+        $record=$decoded??$raw;
         if (is_array($decoded)) {
-            $mapped=[];
+            foreach (['message','msg','error'] as $field) self::checkProviderMessage($decoded[$field]??null);
+            // Explicit field paths always refer to the original response.
+            $record=self::firstRecord($decoded);
+            $row=is_array($record)?$record:[];
             foreach (['host','port','username','password','ttl','expires'] as $key) {
-                $path=$provider['mapping'][$key]??$key;
-                $value=data_get($decoded,$path);
+                $path=$provider['mapping'][$key]??null;
+                $value=$path!==null ? data_get($decoded,$path) : ($row[$key]??$decoded[$key]??null);
+                if ($key==='host' && $path===null) $value??=$row['ip']??$decoded['ip']??null;
                 if ($value!==null && $value!=='') {
                     abort_unless(is_string($value) || is_int($value),422,'提取字段格式不正确');
                     $mapped[$key]=$value;
                 }
             }
-            if (!isset($mapped['host'])) $mapped['host']=$decoded['ip']??null;
             if (isset($mapped['ttl'])) $ttl=(int)$mapped['ttl'];
             if (isset($mapped['expires'])) $ttl=(int)$mapped['expires']-time();
-        } else {
-            $mapped=array_filter(self::parse(preg_split('/\R/',trim($raw))[0],$defaults['protocol']),
-                fn($v)=>$v!=='' && $v!==false && $v!==null);
         }
+        if (!isset($mapped['port']) && is_string($mapped['host']??null) && str_contains($mapped['host'],':')) {
+            $record=$mapped['host'];
+            unset($mapped['host']);
+        }
+        if (!isset($mapped['host']) && is_string($record)) {
+            $line=preg_split('/\R/',trim($record),2)[0];
+            self::checkProviderMessage($line);
+            try {
+                $mapped+=array_filter(self::parse($line,$defaults['protocol']),
+                    fn($v)=>$v!=='' && $v!==false && $v!==null);
+            } catch (\Illuminate\Validation\ValidationException|\Symfony\Component\HttpKernel\Exception\HttpException) {
+                abort(422,'提取 API 未返回有效代理，请检查服务商授权、剩余流量和返回格式');
+            }
+        }
+        abort_unless(isset($mapped['host'],$mapped['port']),422,'提取 API 未返回代理地址和端口，请检查授权、JSON 字段映射或改用文本格式');
         abort_if($ttl<5 || $ttl>604800,422,'代理有效期不在可用范围');
         return [self::endpoint($mapped+$defaults),time()+$ttl];
     }
