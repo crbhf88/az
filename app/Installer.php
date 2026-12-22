@@ -47,7 +47,6 @@ final class Installer {
         }
         $this->requireValue($_SERVER['REQUEST_METHOD']==='POST' && in_array($path,[
             '/api/install/check','/api/install/mysql','/api/install/redis','/api/install/finish'],true),'无效请求',404);
-        $this->requireValue(($_SERVER['HTTPS']??'')==='on'||in_array($_SERVER['REMOTE_ADDR'],['127.0.0.1','::1'],true),'请使用 HTTPS 或在服务器本机安装',403);
         $ticket=$this->dir.'/ticket';
         $this->requireValue(is_file($ticket) && filemtime($ticket)>time()-1800,'请在服务器运行 php deploy/prepare-install.php 获取新的安装口令',403);
         $this->requireValue(hash_equals(trim(file_get_contents($ticket)),hash('sha256',$_SERVER['HTTP_X_INSTALL_TOKEN']??'')),'安装口令无效',403);

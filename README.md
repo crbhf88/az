@@ -122,7 +122,9 @@ sudo ./deploy/install-agent.sh
 
 1. 准备 Linux x86_64、带 binderfs 的 binder_linux、Docker、Python 3.11+ 和 Pillow、PHP 8.4 FPM（含 fileinfo、pdo_mysql、redis、curl、mbstring）、Composer 2、Node 22.12+、npm、Redis 和 MySQL。此部署脚本使用宝塔的 www 组。Web 进程不应加入 docker 组。
 2. 预先准备空 MySQL 库和有建表权限的专用账号。准备 Redis、/dev/net/tun 和支持 nftables 的内核。按下列步骤安装依赖及系统服务。在新服务器上先不要创建项目根目录的 .env 文件。单独部署的 Web 账号不需要 Docker 或 sudo 权限。
-3. 配置 HTTPS 和站点根目录后，在服务器本地生成 30 分钟有效的一次性安装口令。首次打开首页会进入 /install，按向导检查环境、配置数据库和 Redis、创建管理员及首个目录。安装只允许 HTTPS 或本机回环请求。若口令失效，可在安装完成前重新运行口令命令。
+3. 将站点根目录指向 `public`，在服务器本地生成 30 分钟有效的一次性安装口令。首次访问首页会进入 `/install`。向导支持 HTTP 和 HTTPS，可通过 `http://服务器IP:端口/install` 或 `https://域名/install` 检查环境、配置数据库和 Redis、创建管理员及首个目录。若口令失效，可在安装完成前重新运行口令命令。
+
+HTTP 会明文传输安装口令和密码，仅建议在可信内网使用。公网安装请使用 HTTPS。若宝塔或 Nginx 已启用强制 HTTPS，访问 HTTP 地址仍会跳转。安装完成后，两种协议的安装入口都会关闭。
 
 ```bash
 mkdir -p storage/framework/{cache/data,sessions,views} storage/logs storage/app bootstrap/cache

@@ -3,6 +3,7 @@ import { ref, reactive, computed } from 'vue'
 import { Check, ChevronLeft, ChevronRight, LoaderCircle, ShieldCheck, RefreshCw, CircleAlert } from 'lucide-vue-next'
 const steps=['欢迎使用','环境检查','MySQL 数据库','Redis 缓存','管理员账号','站点与目录','安装完成']
 const step=ref(0), busy=ref(false), error=ref(''), ticket=ref(''), checks=ref({})
+const usingHttp=location.protocol==='http:'
 const settings=reactive({db_host:'127.0.0.1',db_port:'3306',database:'gg',db_user:'gg',db_password:'',
   redis_host:'127.0.0.1',redis_port:'6379',redis_password:'',admin:'admin',password:'',confirm:'',
   site:'DroidDesk',directory:'默认目录',url:location.origin})
@@ -59,6 +60,7 @@ async function go(){
         <h1>{{steps[step]}}</h1>
         <template v-if="!step">
           <p>让这台服务器成为你的安卓设备工作台。向导会检查环境、初始化空数据库，并创建首个管理员和设备目录。</p>
+          <p v-if="usingHttp" class="http-warning">当前使用 HTTP，安装口令、数据库和管理员密码会明文传输。请仅在可信内网继续，公网安装请使用 HTTPS。</p>
           <label>一次性安装口令<input autocomplete="off" required type="password" v-model.trim="ticket" placeholder="输入部署时生成的口令"></label>
           <p>口令有效期 30 分钟。需要新口令时，以网站运行用户在项目目录执行</p>
           <code>php deploy/prepare-install.php</code>
@@ -102,6 +104,7 @@ b{width:28px;height:28px;justify-content:center;border-radius:50%;border:1px sol
 .setup-form h1{font-size:26px;margin:0}.setup-form small{color:var(--accent)}
 label{margin:0}p{line-height:1.8}.footer{margin-top:auto;padding-top:12px}
 code{display:block;padding:12px;background:#f0f5f6;border-radius:8px;overflow-wrap:anywhere}
+.http-warning{padding:10px 12px;border-radius:8px;background:#fff5dc;color:#784508}
 .setup-check{justify-content:space-between;border-bottom:1px solid #edf2f3;padding-bottom:6px}
 .setup-check span{color:var(--accent);font-size:13px;gap:5px;flex:none}
 @media(max-width:720px){.wizard{padding:10px}.setup-body{grid-template-columns:1fr}.setup-form{padding:24px;min-height:480px}.setup-nav{padding:20px 24px}ol{display:none}.setup-form h1{font-size:23px}}
