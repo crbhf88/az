@@ -2,13 +2,37 @@ import json
 import socket
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from agent import network
-from deploy.gateway.gateway import config
+from deploy.gateway.gateway import config, wait_for_route
 
 
 class NetworkTest(unittest.TestCase):
+    def test_gateway_waits_for_up_and_successful_route(self):
+        child = Mock()
+        child.poll.return_value = None
+        with patch('deploy.gateway.gateway.time.sleep'), \
+             patch('deploy.gateway.gateway.Path.read_text', side_effect=[
+                 FileNotFoundError(), '0x1090\n', '0x1091\n', '0x1091\n'
+             ]) as flags, patch('deploy.gateway.gateway.sp.run') as route:
+            route.side_effect = [SimpleNamespace(returncode=2), SimpleNamespace(returncode=0)]
+            self.assertTrue(wait_for_route(child))
+            self.assertEqual(flags.call_count, 4)
+            self.assertEqual(route.call_count, 2)
+            route.assert_called_with(['ip','route','replace','default','dev','deskTun','table','111'])
+
+    def test_gateway_down_or_exited_never_ready(self):
+        child = Mock()
+        with patch('deploy.gateway.gateway.time.sleep'), \
+             patch('deploy.gateway.gateway.Path.read_text', return_value='0x1090'), \
+             patch('deploy.gateway.gateway.sp.run') as route:
+            child.poll.return_value = None
+            self.assertFalse(wait_for_route(child))
+            child.poll.return_value = 1
+            self.assertFalse(wait_for_route(child))
+            route.assert_not_called()
+
     def test_internal_addresses_denied(self):
         for host in ['127.0.0.1','192.168.0.1','172.17.0.1','169.254.169.254',
                      '100.64.0.1','localhost','::1','224.0.0.1','2130706433']:

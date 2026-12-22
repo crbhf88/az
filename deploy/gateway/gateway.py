@@ -63,6 +63,23 @@ def publish(status, version=''):
     tmp.replace(STATE)
 
 
+def wait_for_route(child):
+    # The kernel exposes the TUN before sing-box brings it up (IFF_UP).
+    # A failed route install must leave the firewall and supervisor running.
+    flags = Path('/sys/class/net/deskTun/flags')
+    for _ in range(80):
+        if child.poll() is not None:
+            return False
+        try:
+            up = int(flags.read_text(), 16) & 1
+        except OSError:
+            up = False
+        if up and sp.run(['ip','route','replace','default','dev','deskTun','table','111']).returncode == 0:
+            return True
+        time.sleep(.05)
+    return False
+
+
 def run():
     os.umask(0o077)
     firewall()
@@ -91,16 +108,13 @@ add rule inet desk output oifname "eth0" ip daddr != {addr} drop
 """)
             CONFIG.write_text(json.dumps(config(p)))
             child = sp.Popen(['sing-box','run','-c',str(CONFIG)], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-            for _ in range(80):
-                if child.poll() is not None:
-                    break
-                if Path('/sys/class/net/deskTun').exists():
-                    sp.run(['ip','route','replace','default','dev','deskTun','table','111'],check=True)
-                    publish('ready',version)
-                    break
-                time.sleep(.05)
+            if wait_for_route(child):
+                publish('ready',version)
             else:
                 child.kill()
+                child.wait()
+                child = None
+                publish('blocked',version)
             CONFIG.unlink(missing_ok=True)
         if child and (child.poll() is not None or (expiry and time.time() >= expiry)):
             child.kill()
