@@ -26,6 +26,22 @@ final class Installer {
         if (!$test) $this->reply(['message'=>$msg],$status);
     }
 
+    private function verifyTicket(): void {
+        $ticket=$this->dir.'/ticket';
+        $permissions='网站进程无法读取安装口令。宝塔站点请在项目根目录用 root 运行 php deploy/prepare-install.php 修复权限';
+        foreach ([$this->root.'/storage',$this->root.'/storage/app',$this->dir] as $path) {
+            if (is_dir($path)) $this->requireValue(is_executable($path),$permissions,403);
+        }
+        $generate='请在当前站点项目根目录运行 sudo -u www php deploy/prepare-install.php';
+        $this->requireValue(is_file($ticket),'未找到安装口令。'.$generate,403);
+        $this->requireValue(is_readable($ticket),$permissions,403);
+        $this->requireValue(filemtime($ticket)>time()-1800,'安装口令已过期。'.$generate,403);
+        $digest=@file_get_contents($ticket);
+        $this->requireValue(is_string($digest),$permissions,403);
+        $this->requireValue(strlen($digest)===64,'安装口令文件异常。'.$generate,403);
+        $this->requireValue(hash_equals($digest,hash('sha256',$_SERVER['HTTP_X_INSTALL_TOKEN']??'')),'安装口令无效，请输入最近一次生成的口令',403);
+    }
+
     // The wizard must not depend on a functioning database, Redis or application key.
     public function dispatch(): void {
         $path=parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH);
@@ -47,9 +63,7 @@ final class Installer {
         }
         $this->requireValue($_SERVER['REQUEST_METHOD']==='POST' && in_array($path,[
             '/api/install/check','/api/install/mysql','/api/install/redis','/api/install/finish'],true),'无效请求',404);
-        $ticket=$this->dir.'/ticket';
-        $this->requireValue(is_file($ticket) && filemtime($ticket)>time()-1800,'请在服务器运行 php deploy/prepare-install.php 获取新的安装口令',403);
-        $this->requireValue(hash_equals(trim(file_get_contents($ticket)),hash('sha256',$_SERVER['HTTP_X_INSTALL_TOKEN']??'')),'安装口令无效',403);
+        $this->verifyTicket();
         $this->requireValue((int)($_SERVER['CONTENT_LENGTH']??0)<16384,'参数过长');
         $v=json_decode(file_get_contents('php://input'),true);
         $this->requireValue(is_array($v),'参数无效');
@@ -61,7 +75,8 @@ final class Installer {
         $lock=fopen($this->dir.'/installing','c');
         $this->requireValue($lock && flock($lock,LOCK_EX|LOCK_NB),'正在进行安装，请勿重复提交',409);
         clearstatcache();
-        $this->requireValue(!$this->installed() && is_file($ticket),'站点已完成安装',409);
+        $this->requireValue(!$this->installed(),'站点已完成安装',409);
+        $this->verifyTicket();
         $this->finish($v);
     }
 

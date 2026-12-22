@@ -140,6 +140,8 @@ sudo -u www php deploy/prepare-install.php
 sudo ./deploy/install-network.sh
 ```
 
+若刚生成口令就提示找不到或无法读取，请确认终端所在的项目目录与浏览器访问的站点一致。旧版脚本用 root 生成的口令可能只有 root 能读取。在使用 `www` 的宝塔服务器上，更新代码后用 root 执行一次 `php deploy/prepare-install.php`，脚本会修复旧安装目录权限，切换到 `www` 写入新口令。每次重新生成都会使旧口令失效。不要删除安装锁或将目录权限改为 777。
+
 向导生成的 .env 和安装锁保存在 storage/app/desk-install，只有网站运行用户能读取。备份该目录及数据库，避免丢失 APP_KEY。向导不会覆盖非空数据库，建表中断后使用新的空库重试。已配置根目录 .env 的旧站点继续读取原文件。升级时备份数据库、原配置和代码，运行迁移和服务更新命令即可。已有 admin 账号自动升级为管理员，已有设备保留所有者并移入默认目录。旧站使用其他账号名时，可用 php artisan desk:user 账号名 --admin 设置管理员并重置其密码。不要在已安装站点重新生成 APP_KEY。
 
 Nginx 站点保留 PHP-FPM 的映射，设置站点根目录为 public，并把 deploy/stream.conf 放在宝塔对应站点的 extension 目录内。下列指令需位于 server 作用域，避免重复定义 location。

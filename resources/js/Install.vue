@@ -62,8 +62,8 @@ async function go(){
           <p>让这台服务器成为你的安卓设备工作台。向导会检查环境、初始化空数据库，并创建首个管理员和设备目录。</p>
           <p v-if="usingHttp" class="http-warning">当前使用 HTTP，安装口令、数据库和管理员密码会明文传输。请仅在可信内网继续，公网安装请使用 HTTPS。</p>
           <label>一次性安装口令<input autocomplete="off" required type="password" v-model.trim="ticket" placeholder="输入部署时生成的口令"></label>
-          <p>口令有效期 30 分钟。需要新口令时，以网站运行用户在项目目录执行</p>
-          <code>php deploy/prepare-install.php</code>
+          <p>口令有效期 30 分钟，仅最新一次生成的口令有效。请在当前站点的项目根目录执行</p>
+          <code>sudo -u www php deploy/prepare-install.php</code>
         </template>
         <template v-else-if="step===1">
           <div class="setup-check" v-for="(ok,title) in checks" :key="title">{{title}}
